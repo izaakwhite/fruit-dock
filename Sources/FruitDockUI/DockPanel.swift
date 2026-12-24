@@ -24,7 +24,7 @@ final class DockPanel: NSPanel {
     /// The visible dock's size. The window is larger when magnification is on.
     private var restingSize: NSSize = .zero
     private var headroom: (along: CGFloat, across: CGFloat) = (0, 0)
-    private var background: NSView?
+    private var background: GlassSurface?
     private let hoverLabel = HoverLabelPanel()
 
     /// Forwarded to the bar so clicks reach the coordinator.
@@ -66,7 +66,7 @@ final class DockPanel: NSPanel {
         level = .floating
         isOpaque = false
         backgroundColor = .clear
-        hasShadow = true
+        hasShadow = GlassSurface.wantsWindowShadow
         // Stay put across Spaces rather than following the user around.
         collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
         hidesOnDeactivate = false
@@ -115,7 +115,11 @@ final class DockPanel: NSPanel {
         // it contains. So here the bar sits in front of its background rather
         // than inside it, in a window with room to grow into.
         let root = NSView()
-        let backdrop = makeBackgroundView(embedding: NSView())
+        // Proportional to the icons rather than fixed. A radius tuned for 48pt
+        // icons reads as a hard rectangle once the dock scales up on a large
+        // display, and as an over-rounded lozenge when it scales down.
+        let backdrop = GlassSurface(
+            style: .dock, shape: .rounded(Self.cornerRadius(forIconSize: iconSize)))
         backdrop.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(backdrop)
         Self.embed(bar, edgeToEdgeIn: root)
@@ -131,110 +135,11 @@ final class DockPanel: NSPanel {
         return root
     }
 
-    /// Liquid Glass on macOS 26+, the pre-Glass blurred material below that,
-    /// and a solid fill under Reduce Transparency regardless of OS version.
-    ///
-    /// Rendering translucency at all under Reduce Transparency would produce
-    /// exactly the effect the user asked the system not to produce, so that
-    /// check comes first and short-circuits both material paths — see
-    /// backlog T8 Tier 1 and issue #4.
-    private func makeBackgroundView(embedding content: NSView) -> NSView {
-        // Proportional to the icons rather than fixed. A radius tuned for 48pt
-        // icons reads as a hard rectangle once the dock scales up on a large
-        // display, and as an over-rounded lozenge when it scales down.
-        let radius = Self.cornerRadius(forIconSize: iconSize)
-
-        if SystemAppearance.reducesTransparency {
-            return Self.solidBackground(radius: radius, embedding: content)
-        }
-        if #available(macOS 26, *) {
-            return Self.glassBackground(radius: radius, embedding: content)
-        }
-        return Self.visualEffectBackground(radius: radius, embedding: content)
-    }
-
-    private static func solidBackground(radius: CGFloat, embedding content: NSView) -> NSView {
-        let solid = SurfaceView(
-            radius: radius, fill: .windowBackgroundColor, border: .separatorColor)
-        embed(content, edgeToEdgeIn: solid)
-        return solid
-    }
-
-    private static func visualEffectBackground(radius: CGFloat, embedding content: NSView) -> NSView {
-        let material = NSVisualEffectView()
-        material.material = .hudWindow
-        material.blendingMode = .behindWindow
-        material.state = .active
-        material.wantsLayer = true
-        material.layer?.cornerRadius = radius
-        material.layer?.masksToBounds = true
-
-        embed(content, edgeToEdgeIn: material)
-        return SystemAppearance.increasesContrast
-            ? bordered(material, radius: radius) : material
-    }
-
-    /// `NSGlassEffectView` is new in macOS 26 (Tahoe) — confirmed against
-    /// live Apple documentation (see PR description for sources), not
-    /// assumed. Content is attached through its documented `contentView`
-    /// property, which AppKit ties to the glass's bounds via Auto Layout and
-    /// uses to keep the content legible as the glass adapts to what's behind
-    /// it — an ordinary `addSubview` would skip that treatment.
-    ///
-    /// Increase Contrast's border is drawn on a plain wrapping layer instead
-    /// of the glass view's own layer: `cornerRadius` is the only shape control
-    /// AppKit documents for `NSGlassEffectView`, and poking at `.layer`
-    /// directly on a type whose rendering AppKit otherwise manages privately
-    /// is exactly the kind of assumption this issue was not supposed to ship
-    /// unverified.
-    @available(macOS 26, *)
-    private static func glassBackground(radius: CGFloat, embedding content: NSView) -> NSView {
-        let glass = NSGlassEffectView()
-        // The whole documented surface of this type is `contentView`,
-        // `cornerRadius`, `tintColor` and `style` — checked against
-        // NSGlassEffectView.h in the macOS 26.5 SDK, after an `effectIsInteractive`
-        // that #4 reported as confirmed turned out not to exist. `tintColor` is
-        // deliberately left unset: the dock should take its colour from what is
-        // behind it, which is the entire point of the material.
-        glass.style = .regular
-        glass.cornerRadius = radius
-
-        content.translatesAutoresizingMaskIntoConstraints = false
-        glass.contentView = content
-
-        return SystemAppearance.increasesContrast ? bordered(glass, radius: radius) : glass
-    }
-
-    private static func bordered(_ material: NSView, radius: CGFloat) -> NSView {
-        let wrapper = SurfaceView(radius: radius, border: .separatorColor)
-        embed(material, edgeToEdgeIn: wrapper)
-        return wrapper
-    }
-
     /// The dock's corner radius for a given icon size.
     ///
     /// A ratio of the tile, so the shape holds at every scale.
     static func cornerRadius(forIconSize iconSize: CGFloat) -> CGFloat {
         DockMetrics.default.cornerRadius(iconSize: iconSize)
-    }
-
-    /// Re-rounds the existing background rather than rebuilding it.
-    ///
-    /// A rebuild would restart the glass, which reads as a flash every time an
-    /// app launches. Both shapes are settable in place — `NSGlassEffectView`
-    /// exposes `cornerRadius` directly, everything else is layer-backed — and
-    /// the Increase Contrast path wraps its glass one level down, so the search
-    /// has to look inside as well as at the top.
-    private func applyCornerRadius(_ radius: CGFloat) {
-        guard let background else { return }
-
-        for view in [background] + background.subviews {
-            if #available(macOS 26, *), let glass = view as? NSGlassEffectView {
-                glass.cornerRadius = radius
-            } else if view.layer?.cornerRadius != nil, view.layer?.cornerRadius != 0 {
-                view.layer?.cornerRadius = radius
-            }
-        }
     }
 
     private static func embed(_ content: NSView, edgeToEdgeIn container: NSView) {
@@ -251,6 +156,7 @@ final class DockPanel: NSPanel {
     /// Rebuilds the background after an accessibility setting changes.
     func refreshAppearance() {
         contentView = makeContentView()
+        hasShadow = GlassSurface.wantsWindowShadow
         // The label is a separate window with its own background; it must be
         // rebuilt too, or it keeps rendering translucent after Reduce
         // Transparency is turned on until the next hover recreates it.
@@ -367,7 +273,9 @@ final class DockPanel: NSPanel {
 
             if fitted != iconSize {
                 iconSize = fitted
-                applyCornerRadius(Self.cornerRadius(forIconSize: fitted))
+                // Re-rounded in place: rebuilding restarts the glass, which
+                // reads as a flash every time an app launches.
+                background?.shape = .rounded(Self.cornerRadius(forIconSize: fitted))
             }
 
             restingSize = DockBarView.size(
