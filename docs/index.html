@@ -63,6 +63,11 @@
       <use href="#i-window" x="338" y="4" width="40" height="40"/>
       <use href="#i-bin" x="384" y="4" width="40" height="40"/>
     </symbol>
+    <symbol id="w-clock" viewBox="0 0 40 40"><rect class="w-plate" x="1" y="1" width="38" height="38" rx="10"/><path class="w-line" d="M20 6v3.500M20 30.500V34M6 20h3.500M30.500 20H34" stroke-width="1.800"/><path class="w-line" d="M20 20l-5.500-4M20 20l8-6.500" stroke-width="2.600"/><circle cx="20" cy="20" r="2" fill="#f0902a"/></symbol>
+    <symbol id="w-battery" viewBox="0 0 40 40"><rect class="w-plate" x="1" y="1" width="38" height="38" rx="10"/><rect class="w-line" x="7.500" y="9.500" width="22" height="11" rx="3" fill="none" stroke-width="1.800"/><path class="w-line" d="M32.500 13.500v3" stroke-width="2"/><rect x="9.800" y="11.800" width="13.500" height="6.400" rx="1.400" fill="#35b558"/><text class="w-text" x="20" y="32" font-size="9">74%</text></symbol>
+    <symbol id="w-cpu" viewBox="0 0 40 40"><rect class="w-plate" x="1" y="1" width="38" height="38" rx="10"/><path class="w-track" d="M11.200 28.800a12.500 12.500 0 1 1 17.600 0" stroke-width="3"/><path d="M11.200 28.800A12.500 12.500 0 0 1 15 8.500" fill="none" stroke="#2f7cf0" stroke-width="3" stroke-linecap="round"/><text class="w-text" x="20" y="23.500" font-size="11">37</text><text class="w-text" x="20" y="34" font-size="5.500">CPU</text></symbol>
+    <symbol id="w-memory" viewBox="0 0 40 40"><rect class="w-plate" x="1" y="1" width="38" height="38" rx="10"/><path class="w-track" d="M11.200 28.800a12.500 12.500 0 1 1 17.600 0" stroke-width="3"/><path d="M11.200 28.800A12.500 12.500 0 1 1 31.800 16.100" fill="none" stroke="#a052dc" stroke-width="3" stroke-linecap="round"/><text class="w-text" x="20" y="23.500" font-size="11">61</text><text class="w-text" x="20" y="34" font-size="5.500">MEM</text></symbol>
+    <symbol id="w-storage" viewBox="0 0 40 40"><rect class="w-plate" x="1" y="1" width="38" height="38" rx="10"/><text class="w-text" x="20" y="17.500" font-size="12">212</text><text class="w-text" x="20" y="25" font-size="5.500">GB free</text><path class="w-track" d="M9 31h22" stroke-width="3.500"/><path d="M9 31h11" stroke="#f0902a" stroke-width="3.500" stroke-linecap="round"/></symbol>
   </svg>
 
   <header class="nav">
@@ -133,7 +138,7 @@
         <article class="card card-wide" data-reveal>
           <div class="card-text">
             <h3>Your apps, already there.</h3>
-            <p>On first launch it copies the pinned apps from your Dock. From then on the arrangement is yours: keep or remove apps with a right-click, or import from the Dock again without losing what you added.</p>
+            <p>On first launch it copies the pinned apps from your Dock. From then on the arrangement is yours: drag apps to reorder them, drag them in to keep them or away to remove them, or import from the Dock again without losing what you added.</p>
           </div>
           <div class="strip" aria-hidden="true">
             <div class="bar">
@@ -146,8 +151,8 @@
           <ul class="anatomy">
             <li><h4>Running indicators</h4><p>A dot marks what is open. Running apps you haven’t pinned can join the row.</p></li>
             <li><h4>Recent apps</h4><p>A section of their own, shown or hidden from the menu.</p></li>
-            <li><h4>Folders</h4><p>The folders in your Dock appear here too. Click one to open it.</p></li>
-            <li><h4>Minimised windows</h4><p>Click to bring one back. Needs the optional Accessibility permission.</p></li>
+            <li><h4>Folders</h4><p>The folders in your Dock appear here too. Drop files on one to move them in.</p></li>
+            <li><h4>Minimised windows</h4><p>Click to bring one back. Needs the optional Accessibility permission. Pictures of the windows are a separate choice.</p></li>
           </ul>
         </article>
 
@@ -167,7 +172,7 @@
         <article class="card" data-reveal>
           <div class="card-text">
             <h3>Any edge you want.</h3>
-            <p>Bottom, left, right or top. Choose a position from the menu bar and your docks follow.</p>
+            <p>Bottom, left, right or top. Choose a position from the menu bar and your docks follow. They can also hide until your pointer reaches the edge.</p>
           </div>
           <div class="edges">
             <div class="mini" aria-hidden="true"><div class="mini-dock"><i></i><i></i><i></i><i></i><i></i></div></div>
@@ -180,6 +185,27 @@
                 <span><input type="radio" name="edge" id="edge-top"><label for="edge-top">Top</label></span>
               </div>
             </fieldset>
+          </div>
+        </article>
+
+        <article class="card" data-reveal>
+          <div class="card-text">
+            <h3>Folders that fan out.</h3>
+            <p>Click a folder to see what’s inside as a fan, a grid or a list, following the choice you made in your Dock.</p>
+          </div>
+          <div class="fan-stage" aria-hidden="true">
+            <ul class="fan"><li>Open in Finder<svg class="tile" viewBox="0 0 40 40"><use href="#i-files"/></svg></li><li>Holiday photos<svg class="tile" viewBox="0 0 40 40"><use href="#i-photo"/></svg></li><li>Shopping list<svg class="tile" viewBox="0 0 40 40"><use href="#i-notes"/></svg></li></ul>
+            <div class="bar"><svg class="tile" viewBox="0 0 40 40"><use href="#i-window"/></svg><svg class="tile" viewBox="0 0 40 40"><use href="#i-folder"/></svg><svg class="tile" viewBox="0 0 40 40"><use href="#i-bin"/></svg></div>
+          </div>
+        </article>
+
+        <article class="card" data-reveal>
+          <div class="card-text">
+            <h3>Widgets, if you want them.</h3>
+            <p>Clock, battery, CPU, memory and free storage, at the size of an icon. All off until you add them, and none needs a permission.</p>
+          </div>
+          <div class="strip strip-tall strip-widgets" aria-hidden="true">
+            <div class="bar"><svg class="tile" viewBox="0 0 40 40"><use href="#w-clock"/></svg><svg class="tile" viewBox="0 0 40 40"><use href="#w-battery"/></svg><svg class="tile" viewBox="0 0 40 40"><use href="#w-cpu"/></svg><svg class="tile" viewBox="0 0 40 40"><use href="#w-memory"/></svg><svg class="tile" viewBox="0 0 40 40"><use href="#w-storage"/></svg></div>
           </div>
         </article>
 
@@ -247,7 +273,7 @@
         <dl>
           <div><dt>Network access</dt><dd>None. fruit-dock makes no connections.</dd></div>
           <div><dt>Telemetry</dt><dd>None. Nothing is measured or reported.</dd></div>
-          <div><dt>Permissions</dt><dd>One, and it’s optional. Accessibility lets apps open on the display you clicked and shows your minimised windows. Everything else works without it.</dd></div>
+          <div><dt>Permissions</dt><dd>All optional. Accessibility lets apps open on the display you clicked, and shows minimised windows and unread badges. Screen Recording is asked for only if you turn on pictures of minimised windows, which stay in memory and are never saved. macOS may also ask the first time you open a folder such as Downloads.</dd></div>
           <div><dt>Your Dock’s settings</dt><dd>Read, never changed.</dd></div>
         </dl>
       </div>
@@ -283,7 +309,7 @@ cd fruit-dock
         </details>
         <details>
           <summary>How finished is it?</summary>
-          <p>It’s in early development. Expect rough edges, and expect things to change. The <a href="https://github.com/izaakwhite/fruit-dock/blob/main/BACKLOG.md">backlog</a> lists open concerns, including what has and hasn’t been tested on real hardware.</p>
+          <p>It’s in early development. Expect rough edges, and expect things to change. Dragging, auto-hide and folder stacks are the newest parts and have had the least use. The <a href="https://github.com/izaakwhite/fruit-dock/blob/main/BACKLOG.md">backlog</a> lists open concerns, including what has and hasn’t been tested on real hardware.</p>
         </details>
         <details>
           <summary>Why isn’t there a download?</summary>
@@ -291,7 +317,7 @@ cd fruit-dock
         </details>
         <details>
           <summary>Do I have to grant Accessibility?</summary>
-          <p>No. Without it, apps still launch and switch, but macOS chooses the display and minimised windows don’t appear in the dock.</p>
+          <p>No. Without it, apps still launch and switch, but macOS chooses the display, and minimised windows and unread badges don’t appear in the dock.</p>
         </details>
         <details>
           <summary>I granted it, then rebuilt, and it stopped working. Why?</summary>

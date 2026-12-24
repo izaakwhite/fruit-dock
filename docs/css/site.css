@@ -279,6 +279,22 @@ figcaption { max-width: 36rem; margin: 1rem auto 0; color: var(--muted); font-si
 .edges:has(#edge-right:checked) .mini-dock { left: calc(100% - var(--short) - .6rem); }
 .edges .segmented { margin-top: 1.25rem; }
 
+.fan-stage { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: .6rem; height: 15rem; padding-bottom: 1rem; border-radius: 20px; background: var(--wall-1); overflow: hidden; }
+.fan-stage .bar { --tile: 2.9rem; font-size: .8rem; }
+.fan { --tile: 2.4rem; display: grid; gap: .35rem; justify-items: end; width: 11rem; translate: -4.3rem 0; font-size: .8rem; font-weight: 520; }
+.fan li { display: flex; align-items: center; gap: .5rem; white-space: nowrap; transform-origin: 100% 50%; }
+.fan li::before { content: none; }
+.fan li:nth-child(1) { translate: 1.1rem 0; rotate: 7deg; }
+.fan li:nth-child(2) { translate: .35rem 0; rotate: 4deg; }
+.fan li:nth-child(3) { rotate: 1deg; }
+
+.strip-widgets { align-items: center; min-height: 15rem; }
+.strip-widgets .bar { --tile: min(14cqw, 3.4rem); font-size: .8rem; }
+.w-plate { fill: var(--raised); stroke: var(--window-line); stroke-width: .5; }
+.w-line { stroke: var(--text); stroke-linecap: round; }
+.w-track { fill: none; stroke: var(--line); stroke-linecap: round; }
+.w-text { fill: var(--text); text-anchor: middle; font-weight: 650; }
+
 .menu-stage { display: flex; justify-content: center; align-items: flex-start; gap: .3rem; height: 11.5rem; padding-top: 1.75rem; border-radius: 20px; background: var(--wall-2); overflow: hidden; }
 .menu { padding: .4rem; border-radius: 12px; background: var(--raised); box-shadow: 0 12px 30px -10px rgb(20 10 50 / .4); font-size: .9rem; }
 .menu p { padding: .2rem .7rem; color: var(--muted); font-size: .78rem; font-weight: 600; }
