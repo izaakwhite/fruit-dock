@@ -37,6 +37,7 @@ struct DockCoordinatorTests {
             applicationProvider: appProvider,
             systemDock: systemDock,
             applicationCatalog: catalog,
+            fileOperations: FakeFileOperations(),
             store: store,
             presenter: presenter
         )

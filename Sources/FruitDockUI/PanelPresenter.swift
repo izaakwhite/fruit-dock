@@ -8,6 +8,7 @@ import FruitDockCore
 @MainActor
 final class PanelPresenter: DockPresenting {
     weak var actionHandler: (any DockActionHandling)?
+    weak var dragHandler: (any DockDragHandling)?
 
     private var panels: [DisplayID: DockPanel] = [:]
     private var lastElements: [DockElement] = []
@@ -55,6 +56,7 @@ final class PanelPresenter: DockPresenting {
 
         let panel = DockPanel(display: display, screen: screen, configuration: configuration)
         panel.actionHandler = actionHandler
+        panel.dragHandler = dragHandler
         panel.artwork = DockBarView.Artwork(
             preview: { [previews] in previews.image(for: $0) },
             badge: { [badges] in badges.labels[$0.path] })

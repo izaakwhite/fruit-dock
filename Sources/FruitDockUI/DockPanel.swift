@@ -32,6 +32,10 @@ final class DockPanel: NSPanel {
         didSet { bar.actionHandler = actionHandler }
     }
 
+    weak var dragHandler: (any DockDragHandling)? {
+        didSet { bar.dragging.handler = dragHandler }
+    }
+
     var artwork: DockBarView.Artwork {
         get { bar.artwork }
         set { bar.artwork = newValue }
@@ -87,6 +91,19 @@ final class DockPanel: NSPanel {
                 edge: self.edge,
                 on: screen
             )
+        }
+
+        // Above the icon whichever edge the dock is on, and on whichever screen
+        // it has been carried to.
+        bar.dragging.onRemovable = { [weak self] icon in
+            guard let self else { return }
+            guard let icon, let screen = NSScreen.screens.first(where: {
+                $0.frame.contains(NSPoint(x: icon.midX, y: icon.midY))
+            }) else {
+                self.hoverLabel.hide()
+                return
+            }
+            self.hoverLabel.show(text: "Remove", near: icon, edge: .bottom, on: screen)
         }
 
         // The window's shadow is cut from its contents, which just moved.

@@ -36,7 +36,12 @@ final class DockBarView: NSView {
     }
     var artwork = Artwork()
 
-    private var elements: [DockElement] = []
+    /// Follows drags out of and over this dock.
+    private(set) lazy var dragging = DockDragController(bar: self)
+    /// Room opened for the application being dragged.
+    private var dragGap: NSView?
+
+    private(set) var elements: [DockElement] = []
     private let stack = NSStackView()
     private let edge: DockEdge
     private var isVertical: Bool { edge.isVertical }
@@ -106,6 +111,7 @@ final class DockBarView: NSView {
         NSLayoutConstraint.activate(
             [runOffset, backgroundBreadth, backgroundStart, backgroundEnd])
         applyMetrics()
+        registerForDraggedTypes([.fileURL, DockDragController.tileType])
 
         // Flush with the edge: each tile carries the padding on that side
         // itself, since its running indicator is drawn there.
@@ -174,10 +180,12 @@ final class DockBarView: NSView {
         tileCount: Int, iconSize: CGFloat, maximum: CGFloat
     ) -> (along: CGFloat, across: CGFloat) {
         let bounce = iconSize * IconView.bounceHeight
-        guard maximum > 1 else { return (0, bounce.rounded(.up)) }
+        // An application dragged in opens a gap, half of it at each end.
+        let gap = (iconSize + metrics.spacing(iconSize: iconSize)) / 2
+        guard maximum > 1 else { return (gap.rounded(.up), bounce.rounded(.up)) }
         let along = DockMagnification.maximumGrowth(
             tileCount: tileCount, tileSize: iconSize, maximum: maximum)
-        return (along.rounded(.up), max(iconSize * (maximum - 1), bounce).rounded(.up))
+        return (max(along, gap).rounded(.up), max(iconSize * (maximum - 1), bounce).rounded(.up))
     }
 
     override func updateTrackingAreas() {
@@ -248,10 +256,13 @@ final class DockBarView: NSView {
         hovered = nil
         onHover(nil)
         applyMagnification()
+        // A closed dock hears nothing more of a drag, and one left unfinished
+        // would hold every other dock's contents for good.
+        dragging.cancel()
     }
 
     private func trackCursor(_ event: NSEvent) {
-        guard magnifies else { return }
+        guard magnifies, !dragging.isActive else { return }
 
         let point = convert(event.locationInWindow, from: nil)
 
@@ -353,6 +364,7 @@ final class DockBarView: NSView {
         hovered = nil
         onHover(nil)
         slots = []
+        dragGap = nil
 
         for view in stack.arrangedSubviews {
             stack.removeArrangedSubview(view)
@@ -506,13 +518,17 @@ final class DockBarView: NSView {
             icon: view as? IconView
         )
         NSLayoutConstraint.activate([slot.length, slot.breadth])
+        if DockDragRules.canLift(element) {
+            let index = slots.count
+            slot.icon?.onDrag = { [weak self] in self?.dragging.begin(at: index, with: $0) }
+        }
         slots.append(slot)
         return view
     }
 
     private func attachHoverReporting(to icon: IconView) {
         icon.onHoverChange = { [weak self, weak icon] isHovered in
-            guard let self, let icon else { return }
+            guard let self, let icon, !self.dragging.isActive else { return }
             if isHovered {
                 self.hovered = (icon, icon.label)
                 self.reportHover()
@@ -531,6 +547,119 @@ final class DockBarView: NSView {
         guard let hovered else { return }
         onHover((hovered.label, hovered.icon.convert(hovered.icon.bounds, to: nil)))
     }
+
+    // MARK: - Dragging
+
+    /// The picture on a tile, and where it is in this view.
+    func picture(at index: Int) -> (image: NSImage, frame: NSRect)? {
+        guard slots.indices.contains(index), let icon = slots[index].icon else { return nil }
+        return (icon.icon, icon.convert(icon.pictureFrame, to: self))
+    }
+
+    func dragCursor(at point: NSPoint) -> DockDragCursor {
+        let across = switch edge {
+        case .bottom: point.y
+        case .top: bounds.height - point.y
+        case .left: point.x
+        case .right: bounds.width - point.x
+        }
+        return DockDragCursor(
+            along: isVertical ? bounds.midY - point.y : point.x - bounds.midX, across: across)
+    }
+
+    func tileIndex(at point: NSPoint) -> Int? {
+        slots.firstIndex { slot in
+            guard let icon = slot.icon, !icon.isHidden else { return false }
+            return icon.convert(icon.bounds, to: self).contains(point)
+        }
+    }
+
+    /// Clears what a pointer merely passing over would have been shown.
+    func dragDidBegin() {
+        hovered = nil
+        onHover(nil)
+        setMagnifying(false)
+    }
+
+    /// Darkens and names the tile a drop would land on.
+    func highlight(_ index: Int?) {
+        for (offset, slot) in slots.enumerated() { slot.icon?.isDropTarget = offset == index }
+
+        let icon = index.flatMap { slots[$0].icon }
+        guard hovered?.icon !== icon else { return }
+        hovered = icon.map { ($0, $0.label) }
+        if icon == nil { onHover(nil) } else { reportHover() }
+    }
+
+    func didOpenByDrop(on element: DockElement) {
+        guard let entry = element.entry, !entry.isRunning,
+              let index = elements.firstIndex(of: element) else { return }
+        slots[index].icon?.bounce()
+    }
+
+    /// Rearranges the tiles for a drag, or puts them back when `slots` is nil.
+    ///
+    /// The tiles are moved rather than rebuilt, so that they slide aside.
+    func show(_ arrangement: [DockDragSlot]?, animated: Bool) {
+        guard arrangement != nil || dragGap != nil || stack.arrangedSubviews.contains(where: \.isHidden)
+        else { return }
+
+        let tiles = stack.arrangedSubviews.filter { $0 !== dragGap }
+        let changes = { [self] in
+            let arrangement = arrangement ?? tiles.indices.map(DockDragSlot.element)
+            for (index, tile) in tiles.enumerated() {
+                tile.isHidden = !arrangement.contains(.element(index))
+            }
+            placeGap(in: arrangement, among: tiles)
+            (superview ?? self).layoutSubtreeIfNeeded()
+        }
+
+        let duration = animated && window?.isVisible == true ? SystemAppearance.transitionDuration : 0
+        guard duration > 0 else {
+            changes()
+            onMagnify()
+            return
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = duration
+            context.allowsImplicitAnimation = true
+            changes()
+        } completionHandler: { [weak self] in
+            MainActor.assumeIsolated { self?.onMagnify() }
+        }
+    }
+
+    private func placeGap(in arrangement: [DockDragSlot], among tiles: [NSView]) {
+        guard let position = arrangement.firstIndex(of: .gap) else {
+            dragGap?.removeFromSuperview()
+            dragGap = nil
+            return
+        }
+
+        let gap = dragGap ?? {
+            let gap = NSView()
+            gap.translatesAutoresizingMaskIntoConstraints = false
+            let length = isVertical ? gap.heightAnchor : gap.widthAnchor
+            let breadth = isVertical ? gap.widthAnchor : gap.heightAnchor
+            NSLayoutConstraint.activate([
+                length.constraint(equalToConstant: iconSize),
+                breadth.constraint(equalToConstant: iconSize + padding),
+            ])
+            return gap
+        }()
+        dragGap = gap
+        // Throws for a view it does not already arrange.
+        if gap.superview === stack { stack.removeArrangedSubview(gap) }
+
+        let next = arrangement.dropFirst(position + 1).first
+        if case .element(let index) = next {
+            stack.insertArrangedSubview(gap, at: index)
+        } else {
+            stack.addArrangedSubview(gap)
+        }
+    }
+
+    // MARK: - Trash
 
     private static var trashPath: String {
         (NSHomeDirectory() as NSString).appendingPathComponent(".Trash")
@@ -652,6 +781,9 @@ private final class IconView: NSView {
     var onTogglePin: (() -> Void)?
     var onHoverChange: ((Bool) -> Void)?
     var isCurrentlyPinned = false
+    /// Takes over once a press turns into a drag. Nil for tiles that stay put.
+    var onDrag: ((NSEvent) -> Void)?
+    private var pressLocation: NSPoint?
 
     private let badgeView = BadgeView()
     var badge: String? {
@@ -673,13 +805,20 @@ private final class IconView: NSView {
         }
     }
 
-    private var icon: NSImage
+    private(set) var icon: NSImage
+    var pictureFrame: NSRect { imageView.frame }
+
     /// Darkened while held down, which is Apple's only press feedback.
     private var isPressed = false {
-        didSet {
-            guard isPressed != oldValue else { return }
-            imageView.image = isPressed ? Self.darkened(icon) : icon
-        }
+        didSet { if isPressed != oldValue { showIcon() } }
+    }
+    /// Darkened in the same way while a drop would land here.
+    var isDropTarget = false {
+        didSet { if isDropTarget != oldValue { showIcon() } }
+    }
+
+    private func showIcon() {
+        imageView.image = isPressed || isDropTarget ? Self.darkened(icon) : icon
     }
 
     init(icon: NSImage, label: String, isRunning: Bool, edge: DockEdge) {
@@ -769,7 +908,7 @@ private final class IconView: NSView {
 
     func setIcon(_ icon: NSImage, label: String) {
         self.icon = icon
-        imageView.image = isPressed ? Self.darkened(icon) : icon
+        showIcon()
         self.label = label
         setAccessibilityLabel(label)
     }
@@ -830,14 +969,30 @@ private final class IconView: NSView {
     ///
     /// A view that leaves `mouseDown` to `super` does not own the drag
     /// session, and its `mouseUp` never arrives.
-    override func mouseDown(with event: NSEvent) { isPressed = true }
+    override func mouseDown(with event: NSEvent) {
+        isPressed = true
+        pressLocation = event.locationInWindow
+    }
 
     override func mouseDragged(with event: NSEvent) {
+        if let onDrag {
+            guard let start = pressLocation, DockDragRules.startsDrag(
+                dx: event.locationInWindow.x - start.x, dy: event.locationInWindow.y - start.y)
+            else { return }
+            pressLocation = nil
+            isPressed = false
+            isHovered = false
+            onDrag(event)
+            return
+        }
         isPressed = bounds.contains(convert(event.locationInWindow, from: nil))
     }
 
     override func mouseUp(with event: NSEvent) {
         isPressed = false
+        // The dragging session normally swallows the release that ends it.
+        if onDrag != nil, pressLocation == nil { return }
+        pressLocation = nil
         // Only count a release that lands on the icon it started on.
         guard bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
 

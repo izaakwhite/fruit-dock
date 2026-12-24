@@ -65,6 +65,13 @@ public protocol ApplicationProviding: AnyObject {
 
     /// Brings one of those windows to the front.
     func raise(_ window: OpenWindow, of application: ApplicationInfo)
+
+    /// Whether the app says it can open every one of `files`.
+    func canOpen(_ files: [String], with application: ApplicationInfo) -> Bool
+
+    /// Opens `files` in the app, launching it if needed. `displayID` is as for
+    /// `activateOrLaunch`.
+    func open(_ files: [String], with application: ApplicationInfo, on displayID: DisplayID?)
 }
 
 /// Reads Apple's Dock's own preferences.
