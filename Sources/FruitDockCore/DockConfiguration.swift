@@ -79,6 +79,13 @@ public struct DockConfiguration: Codable, Equatable, Sendable {
     /// launch only: a dock that vanishes after an upgrade looks like a crash.
     public var autoHides: Bool
 
+    /// Pinned folders macOS has already let us read, by path.
+    ///
+    /// Reading Downloads, Desktop or Documents makes macOS ask the user, so a
+    /// folder is only read once they click it. Remembering that it worked is
+    /// what lets a later launch draw the item on top of the pile.
+    public var readableFolders: Set<String>
+
     public init(
         schemaVersion: Int = DockConfiguration.currentSchemaVersion,
         disabledDisplays: Set<DisplayID> = [],
@@ -93,7 +100,8 @@ public struct DockConfiguration: Codable, Equatable, Sendable {
         showsWindowPreviews: Bool = false,
         widgets: [DockWidget] = [],
         clockStyle: ClockStyle = .analogue,
-        autoHides: Bool = false
+        autoHides: Bool = false,
+        readableFolders: Set<String> = []
     ) {
         self.schemaVersion = schemaVersion
         self.disabledDisplays = disabledDisplays
@@ -109,6 +117,7 @@ public struct DockConfiguration: Codable, Equatable, Sendable {
         self.widgets = widgets
         self.clockStyle = clockStyle
         self.autoHides = autoHides
+        self.readableFolders = readableFolders
     }
 
     /// Sane fallback when nothing has been persisted, or when persisted data
@@ -190,6 +199,7 @@ public struct DockConfiguration: Codable, Equatable, Sendable {
             value(.widgets, or: [Lenient<DockWidget>]()).compactMap(\.value))
         clockStyle = value(.clockStyle, or: fallback.clockStyle)
         autoHides = value(.autoHides, or: fallback.autoHides)
+        readableFolders = value(.readableFolders, or: fallback.readableFolders)
     }
 }
 

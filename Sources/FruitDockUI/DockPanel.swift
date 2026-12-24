@@ -49,6 +49,9 @@ final class DockPanel: NSPanel, AutoHidingDock {
     func refreshArtwork() { bar.refreshArtwork() }
     func refreshWidgets(_ changed: DockWidget? = nil) { bar.refreshWidgets(changed) }
 
+    /// Opens a folder beside its tile, on the side away from this edge.
+    var onOpenFolder: (DockFolder, NSView, DockEdge) -> Void = { _, _, _ in }
+
     /// Gap between the dock and the screen edge it sits against.
     private static let margin = CGFloat(DockLayout.defaultMargin)
 
@@ -106,6 +109,11 @@ final class DockPanel: NSPanel, AutoHidingDock {
                 edge: self.edge,
                 on: screen
             )
+        }
+
+        bar.onOpenFolder = { [weak self] folder, tile in
+            guard let self else { return }
+            self.onOpenFolder(folder, tile, self.edge)
         }
 
         // The window's shadow is cut from its contents, which just moved.

@@ -179,7 +179,8 @@ public enum SystemDockPreferences {
             name: folderName(fromTileData: tileData, path: path),
             path: path,
             displayAs: DockFolder.DisplayStyle.from(tileData["displayas"] as? Int),
-            showAs: DockFolder.ViewStyle.from(tileData["showas"] as? Int)
+            showAs: DockFolder.ViewStyle.from(tileData["showas"] as? Int),
+            arrangement: DockFolder.Arrangement.from(tileData["arrangement"] as? Int)
         )
     }
 

@@ -7,7 +7,9 @@ import FruitDockCore
 /// what lets `DockCoordinator` be tested without opening windows.
 @MainActor
 final class PanelPresenter: DockPresenting {
-    weak var actionHandler: (any DockActionHandling)?
+    weak var actionHandler: (any DockActionHandling)? {
+        didSet { stacks.actionHandler = actionHandler }
+    }
 
     private var panels: [DisplayID: DockPanel] = [:]
     private var lastElements: [DockElement] = []
@@ -21,10 +23,13 @@ final class PanelPresenter: DockPresenting {
     private let previews = WindowPreviews()
     private let badges = DockBadges()
     let autoHide = AutoHideController()
+    private let stacks: FolderStacks
     private var dayObserver: NSObjectProtocol?
     private var widgets: [DockWidget: WidgetSnapshot] = [:]
 
-    init() {
+    init(stacks: FolderStacks = FolderStacks()) {
+        self.stacks = stacks
+        stacks.onChange = { [weak self] in self?.refreshArtwork() }
         previews.onChange = { [weak self] in self?.refreshArtwork() }
         badges.onChange = { [weak self] in self?.refreshArtwork() }
         dayObserver = NotificationCenter.default.addObserver(
@@ -62,7 +67,9 @@ final class PanelPresenter: DockPresenting {
         panel.artwork = DockBarView.Artwork(
             preview: { [previews] in previews.image(for: $0) },
             badge: { [badges] in badges.labels[$0.path] },
-            widget: { [weak self] in self?.widgets[$0] })
+            widget: { [weak self] in self?.widgets[$0] },
+            folder: { [stacks] in stacks.topImage(of: $0) })
+        panel.onOpenFolder = { [stacks] in stacks.toggle($0, from: $1, edge: $2) }
         panels[display.id] = panel
         autoHide.attach(panel, to: display.id)
 
@@ -74,6 +81,7 @@ final class PanelPresenter: DockPresenting {
     }
 
     func dismiss(_ displayID: DisplayID) {
+        stacks.close()
         // Detached from the dictionary before fading, so a surface mid-fade is
         // never mistaken for a live one if displays change again during it.
         panels.removeValue(forKey: displayID)?.fadeOutAndClose()
@@ -81,6 +89,7 @@ final class PanelPresenter: DockPresenting {
     }
 
     func dismissAll() {
+        stacks.close()
         for panel in panels.values { panel.fadeOutAndClose() }
         panels.removeAll()
         autoHide.detachAll()
@@ -106,6 +115,8 @@ final class PanelPresenter: DockPresenting {
     /// Closed without fading: a fade would cross with the replacement's fade-in
     /// and read as a flicker, where an instant swap reads as a resize.
     private func rebuild(_ display: DisplayInfo) {
+        // Its anchor, and what kept the dock in sight, belong to the old panel.
+        stacks.close()
         panels.removeValue(forKey: display.id)?.close()
         present(on: display, configuration: configuration)
     }
@@ -115,6 +126,7 @@ final class PanelPresenter: DockPresenting {
         badges.setActive(!panels.isEmpty)
         // Pointless with nowhere to draw them.
         previews.update(for: panels.isEmpty ? [] : elements)
+        stacks.update(for: panels.isEmpty ? [] : elements)
         for panel in panels.values {
             panel.update(elements: elements)
             // Panels are created transparent so they never flash at the wrong

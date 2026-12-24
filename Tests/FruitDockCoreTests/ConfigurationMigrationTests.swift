@@ -175,4 +175,12 @@ struct ConfigurationMigrationTests {
         #expect(config.clockStyle == .analogue)
         #expect(config.iconSize == 64)
     }
+
+    @Test("Settings saved before stacks existed remember no readable folders")
+    func readableFoldersDefaultEmpty() throws {
+        // Anything else would read a folder at launch that macOS then asks about.
+        #expect(try decode(#"{"iconSize": 64}"#).readableFolders.isEmpty)
+        #expect(try decode(#"{"readableFolders": ["/a"]}"#).readableFolders == ["/a"])
+        #expect(try decode(#"{"readableFolders": 3, "edge": "left"}"#).edge == .left)
+    }
 }

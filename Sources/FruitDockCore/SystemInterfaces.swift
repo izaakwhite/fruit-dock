@@ -130,6 +130,17 @@ public protocol InstalledApplicationProviding: AnyObject {
     func applicationExists(atPath path: String) -> Bool
 }
 
+/// Lists what is inside a folder.
+///
+/// Reading some folders makes macOS ask the user for access, so when this is
+/// called matters as much as what it returns.
+@MainActor
+public protocol FolderReading: AnyObject {
+    /// Unsorted and without hidden files, or nil when the folder could not be
+    /// read. Must not block: macOS may be waiting on the user for an answer.
+    func contents(ofFolderAtPath path: String) async -> [StackItem]?
+}
+
 /// Persists user settings.
 ///
 /// Abstracted for the same reason as `DisplayProviding`: `UserDefaults`
@@ -192,9 +203,17 @@ public protocol DockActionHandling: AnyObject {
     func isPinned(_ application: ApplicationInfo) -> Bool
     func openTrash()
 
-    /// Opens a pinned folder. Apple's Dock opens a fan or grid of the contents;
-    /// this reveals the folder itself until that popover exists.
+    /// Opens a pinned folder in Finder, which is also what a click falls back
+    /// to when its contents cannot be read.
     func open(_ folder: DockFolder)
+
+    /// Whether reading this folder has worked before, and so will not make
+    /// macOS ask the user for access.
+    func canReadWithoutAsking(_ folder: DockFolder) -> Bool
+
+    /// Reports how reading a folder's contents went. A failure forgets an
+    /// earlier success, since access can be withdrawn in System Settings.
+    func didRead(_ folder: DockFolder, succeeded: Bool)
 
     /// Brings a minimised window back.
     func restore(_ window: WindowTile)
