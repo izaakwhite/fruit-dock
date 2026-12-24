@@ -19,6 +19,13 @@ final class DockPanel: NSPanel {
     /// The configured base size, kept so the panel can tell whether a display
     /// change has invalidated the size it was built at.
     private let baseIconSize: Double
+    /// The size this display would get with room to spare, before crowding
+    /// shrinks it. Kept apart from `iconSize` because only a change in *this*
+    /// means the display itself changed.
+    private let preferredIconSize: CGFloat
+    /// The visible dock's size. The window is larger when magnification is on.
+    private var restingSize: NSSize = .zero
+    private var headroom: (along: CGFloat, across: CGFloat) = (0, 0)
     private var background: NSView?
     private let hoverLabel = HoverLabelPanel()
 
@@ -40,12 +47,12 @@ final class DockPanel: NSPanel {
         // its lifetime — a display that changes resolution is torn down and
         // rebuilt rather than resized.
         self.baseIconSize = configuration.iconSize
-        self.iconSize = DockSizing.iconSize(
+        self.preferredIconSize = DockSizing.iconSize(
             base: configuration.iconSize,
             displayHeight: screen.frame.height
         )
-        self.bar = DockBarView(
-            isVertical: configuration.edge.isVertical, iconSize: iconSize)
+        self.iconSize = preferredIconSize
+        self.bar = DockBarView(edge: configuration.edge, iconSize: preferredIconSize)
         bar.displayID = display.id
 
         // A ratio, so it survives the fitting that shrinks tiles on a crowded
@@ -94,6 +101,9 @@ final class DockPanel: NSPanel {
             )
         }
 
+        // The window's shadow is cut from its contents, which just moved.
+        bar.onMagnify = { [weak self] in self?.invalidateShadow() }
+
         // Start invisible; `fadeIn()` reveals once contents and size are set,
         // so the panel never flashes at the wrong size or on the wrong screen.
         alphaValue = 0
@@ -109,9 +119,30 @@ final class DockPanel: NSPanel {
     // MARK: - Appearance
 
     private func makeContentView() -> NSView {
-        let container = makeBackgroundView()
-        background = container
-        return container
+        guard bar.magnifies else {
+            let container = makeBackgroundView(embedding: bar)
+            background = container
+            return container
+        }
+
+        // Magnified tiles rise out of the dock, and every material clips what
+        // it contains. So here the bar sits in front of its background rather
+        // than inside it, in a window with room to grow into.
+        let root = NSView()
+        let backdrop = makeBackgroundView(embedding: NSView())
+        backdrop.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(backdrop)
+        Self.embed(bar, edgeToEdgeIn: root)
+
+        let guide = bar.backgroundGuide
+        NSLayoutConstraint.activate([
+            backdrop.leadingAnchor.constraint(equalTo: guide.leadingAnchor),
+            backdrop.trailingAnchor.constraint(equalTo: guide.trailingAnchor),
+            backdrop.topAnchor.constraint(equalTo: guide.topAnchor),
+            backdrop.bottomAnchor.constraint(equalTo: guide.bottomAnchor),
+        ])
+        background = backdrop
+        return root
     }
 
     /// Liquid Glass on macOS 26+, the pre-Glass blurred material below that,
@@ -121,29 +152,24 @@ final class DockPanel: NSPanel {
     /// exactly the effect the user asked the system not to produce, so that
     /// check comes first and short-circuits both material paths — see
     /// backlog T8 Tier 1 and issue #4.
-    private func makeBackgroundView() -> NSView {
+    private func makeBackgroundView(embedding content: NSView) -> NSView {
         // Proportional to the icons rather than fixed. A radius tuned for 48pt
         // icons reads as a hard rectangle once the dock scales up on a large
         // display, and as an over-rounded lozenge when it scales down.
         let radius = Self.cornerRadius(forIconSize: iconSize)
 
         if SystemAppearance.reducesTransparency {
-            return Self.solidBackground(radius: radius, embedding: bar)
+            return Self.solidBackground(radius: radius, embedding: content)
         }
         if #available(macOS 26, *) {
-            return Self.glassBackground(radius: radius, embedding: bar)
+            return Self.glassBackground(radius: radius, embedding: content)
         }
-        return Self.visualEffectBackground(radius: radius, embedding: bar)
+        return Self.visualEffectBackground(radius: radius, embedding: content)
     }
 
     private static func solidBackground(radius: CGFloat, embedding content: NSView) -> NSView {
-        let solid = NSView()
-        solid.wantsLayer = true
-        solid.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
-        solid.layer?.cornerRadius = radius
-        solid.layer?.masksToBounds = true
-        solid.layer?.borderWidth = 1
-        solid.layer?.borderColor = NSColor.separatorColor.cgColor
+        let solid = SurfaceView(
+            radius: radius, fill: .windowBackgroundColor, border: .separatorColor)
         embed(content, edgeToEdgeIn: solid)
         return solid
     }
@@ -157,12 +183,9 @@ final class DockPanel: NSPanel {
         material.layer?.cornerRadius = radius
         material.layer?.masksToBounds = true
 
-        if SystemAppearance.increasesContrast {
-            material.layer?.borderWidth = 1
-            material.layer?.borderColor = NSColor.separatorColor.cgColor
-        }
         embed(content, edgeToEdgeIn: material)
-        return material
+        return SystemAppearance.increasesContrast
+            ? bordered(material, radius: radius) : material
     }
 
     /// `NSGlassEffectView` is new in macOS 26 (Tahoe) — confirmed against
@@ -193,15 +216,12 @@ final class DockPanel: NSPanel {
         content.translatesAutoresizingMaskIntoConstraints = false
         glass.contentView = content
 
-        guard SystemAppearance.increasesContrast else { return glass }
+        return SystemAppearance.increasesContrast ? bordered(glass, radius: radius) : glass
+    }
 
-        let wrapper = NSView()
-        wrapper.wantsLayer = true
-        wrapper.layer?.cornerRadius = radius
-        wrapper.layer?.masksToBounds = true
-        wrapper.layer?.borderWidth = 1
-        wrapper.layer?.borderColor = NSColor.separatorColor.cgColor
-        embed(glass, edgeToEdgeIn: wrapper)
+    private static func bordered(_ material: NSView, radius: CGFloat) -> NSView {
+        let wrapper = SurfaceView(radius: radius, border: .separatorColor)
+        embed(material, edgeToEdgeIn: wrapper)
         return wrapper
     }
 
@@ -346,7 +366,9 @@ final class DockPanel: NSPanel {
         let wanted = DockSizing.iconSize(
             base: configuration.iconSize, displayHeight: screen.frame.height)
 
-        return wanted != iconSize || configuration.iconSize != baseIconSize
+        // Against the preference, not the size being drawn: a crowded dock is
+        // drawn smaller than it prefers and is not out of date for it.
+        return wanted != preferredIconSize || configuration.iconSize != baseIconSize
     }
 
     // MARK: - Geometry
@@ -359,7 +381,6 @@ final class DockPanel: NSPanel {
     private func resizeAndReposition(elements: [DockElement]?) {
         guard let screen = SystemDisplayProvider.screen(for: displayID) else { return }
 
-        let size: NSSize
         if let elements {
             // Fitted here rather than at construction, because it depends on
             // how many elements there are and that changes every time an app
@@ -373,13 +394,17 @@ final class DockPanel: NSPanel {
                 applyCornerRadius(Self.cornerRadius(forIconSize: fitted))
             }
 
-            size = DockBarView.size(
+            restingSize = DockBarView.size(
                 for: elements, isVertical: edge.isVertical, iconSize: fitted)
-        } else {
-            size = frame.size
+            headroom = DockBarView.headroom(
+                tileCount: elements.count(where: \.isTile),
+                iconSize: fitted,
+                maximum: bar.maximumMagnification
+            )
         }
 
-        let target = Self.frame(for: size, edge: edge, on: screen)
+        let resting = Self.frame(for: restingSize, edge: edge, on: screen)
+        let target = Self.expand(resting, by: headroom, edge: edge)
 
         // Only animate a move once the panel is actually visible; animating
         // from the zero rect at construction produces a slide from the corner.
@@ -423,5 +448,28 @@ final class DockPanel: NSPanel {
                 margin: margin
             )
         )
+    }
+
+    /// The window needed around a dock at `frame` for its tiles to grow into.
+    static func expand(
+        _ frame: NSRect, by headroom: (along: CGFloat, across: CGFloat), edge: DockEdge
+    ) -> NSRect {
+        var frame = edge.isVertical
+            ? frame.insetBy(dx: 0, dy: -headroom.along)
+            : frame.insetBy(dx: -headroom.along, dy: 0)
+
+        switch edge {
+        case .bottom:
+            frame.size.height += headroom.across
+        case .top:
+            frame.origin.y -= headroom.across
+            frame.size.height += headroom.across
+        case .left:
+            frame.size.width += headroom.across
+        case .right:
+            frame.origin.x -= headroom.across
+            frame.size.width += headroom.across
+        }
+        return frame
     }
 }

@@ -197,4 +197,62 @@ struct DockMagnificationTests {
         #expect(
             DockMagnification.maximumScale(largeSize: nil, tileSize: 48, isEnabled: true) == 1)
     }
+
+    // MARK: - Laying out a run
+
+    @Test("The point under the cursor stays under the cursor")
+    func cursorIsAFixedPoint() {
+        let extents: [Double] = [48, 48, 11, 48, 48, 48]
+        let magnifies = extents.map { $0 == 48 }
+        let resting = extents.reduce(0, +) + 5 * 6
+
+        for cursor in stride(from: 1.0, to: resting, by: 7) {
+            let run = DockMagnification.run(
+                extents: extents, magnifies: magnifies, cursor: cursor, maximum: 2, spacing: 6)
+
+            // Walk the grown run from where it now starts, and find the point.
+            var restStart = 0.0
+            var start = resting / 2 + run.shift - run.length / 2
+            for (extent, scale) in zip(extents, run.scales) {
+                if (restStart...(restStart + extent)).contains(cursor) {
+                    #expect(abs(start + (cursor - restStart) * scale - cursor) < 0.001)
+                }
+                restStart += extent + 6
+                start += extent * scale + 6
+            }
+        }
+    }
+
+    @Test("A separator does not grow or throw off the tiles after it")
+    func separatorsAreAccountedFor() {
+        // Counting it as a whole tile put the peak beside the cursor.
+        let run = DockMagnification.run(
+            extents: [48, 11, 48], magnifies: [true, false, true],
+            cursor: 48 + 6 + 11 + 6 + 24, maximum: 2, spacing: 6)
+
+        #expect(run.scales[1] == 1)
+        #expect(run.scales[2] == 2)
+    }
+
+    @Test("A run at rest does not move")
+    func runAtRest() {
+        let run = DockMagnification.run(
+            extents: [48, 48], magnifies: [true, true], cursor: nil, maximum: 2, spacing: 6)
+        #expect(run == DockMagnification.Run(scales: [1, 1], length: 102, shift: 0))
+    }
+
+    @Test("The room reserved is never less than the growth")
+    func growthIsBounded() {
+        for count in [1, 3, 20] {
+            let extents = Array(repeating: 48.0, count: count)
+            let bound = DockMagnification.maximumGrowth(tileCount: count, tileSize: 48, maximum: 3)
+            let resting = Double(count) * 54 - 6
+            for cursor in stride(from: -8.0, through: resting + 8, by: 3) {
+                let run = DockMagnification.run(
+                    extents: extents, magnifies: extents.map { _ in true },
+                    cursor: cursor, maximum: 3, spacing: 6)
+                #expect(run.length - resting <= bound)
+            }
+        }
+    }
 }

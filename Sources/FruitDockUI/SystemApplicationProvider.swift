@@ -10,11 +10,25 @@ final class SystemApplicationProvider: ApplicationProviding {
     private var observers: [NSObjectProtocol] = []
     private let placer: WindowPlacer
 
+    /// What the dock draws from, filled in by scans on `scanQueue`.
+    private var minimized = MinimizedWindowCache()
+    private let scanQueue = DispatchQueue(
+        label: "fruit-dock.minimized-windows", qos: .userInitiated)
+
+    /// The app being switched *away* from is the one whose window was most
+    /// likely just minimised, and the activation notification does not name it.
+    private var lastActivated: pid_t?
+    private var hasScannedEverything = false
+
     init(accessibility: AccessibilityPermission) {
         self.placer = WindowPlacer(permission: accessibility)
     }
 
     var runningApplications: [ApplicationInfo] {
+        regularApplications.map(\.info)
+    }
+
+    private var regularApplications: [(info: ApplicationInfo, pid: pid_t)] {
         let ownPID = ProcessInfo.processInfo.processIdentifier
 
         return NSWorkspace.shared.runningApplications.compactMap { app in
@@ -26,11 +40,12 @@ final class SystemApplicationProvider: ApplicationProviding {
                   let url = app.bundleURL
             else { return nil }
 
-            return ApplicationInfo(
+            let info = ApplicationInfo(
                 bundleIdentifier: bundleID,
                 name: app.localizedName ?? url.deletingPathExtension().lastPathComponent,
                 path: url.path
             )
+            return (info, app.processIdentifier)
         }
     }
 
@@ -55,21 +70,75 @@ final class SystemApplicationProvider: ApplicationProviding {
                 // Read out here, and only the pid crosses: `Notification` is
                 // not `Sendable`, so it cannot be touched inside the isolated
                 // block.
-                let terminated =
-                    name == NSWorkspace.didTerminateApplicationNotification
-                    ? (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?
-                        .processIdentifier
-                    : nil
+                let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey]
+                    as? NSRunningApplication)?.processIdentifier
 
                 MainActor.assumeIsolated {
-                    if let terminated {
-                        // A retry chain outliving its process would go on
-                        // interrogating the Accessibility API about a pid that
-                        // no longer exists, and pids get reused.
-                        self?.placer.cancelRetries(for: terminated)
+                    guard let self else { return }
+                    if let pid {
+                        if name == NSWorkspace.didTerminateApplicationNotification {
+                            // A retry chain outliving its process would go on
+                            // interrogating the Accessibility API about a pid
+                            // that no longer exists, and pids get reused.
+                            self.placer.cancelRetries(for: pid)
+                            self.minimized.forget(pid)
+                            if self.lastActivated == pid { self.lastActivated = nil }
+                        } else {
+                            self.noteActivity(of: pid)
+                        }
                     }
-                    self?.changeHandler?()
+                    self.changeHandler?()
                 }
+            }
+        }
+
+        lastActivated = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        scanMinimizedWindows()
+    }
+
+    // MARK: - Minimised windows
+
+    private func noteActivity(of pid: pid_t) {
+        minimized.request([pid, lastActivated].compactMap { $0 })
+        lastActivated = pid
+        scanMinimizedWindows()
+    }
+
+    /// Scans whatever is outstanding, off the main thread.
+    ///
+    /// Only the applications a notification concerned, not all of them on every
+    /// switch — except the first time, and again if permission is granted later.
+    private func scanMinimizedWindows() {
+        guard placer.hasPermission else {
+            hasScannedEverything = false
+            return
+        }
+        if !hasScannedEverything {
+            hasScannedEverything = true
+            minimized.request(regularApplications.map(\.pid))
+        }
+        guard let batch = minimized.nextBatch() else { return }
+
+        scanQueue.async { [weak self] in
+            let results = WindowPlacer.minimizedWindows(pids: batch)
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if self.minimized.complete(results) { self.changeHandler?() }
+                    self.scanMinimizedWindows()
+                }
+            }
+        }
+    }
+
+    /// Takes a restored window off the dock now, and checks once it has landed.
+    private func windowWasRestored(pid: pid_t, index: Int) {
+        minimized.beginSettling(pid, restoredIndex: index)
+        DispatchQueue.main.asyncAfter(deadline: .now() + WindowPlacer.restoreSettle * 2) {
+            [weak self] in
+            MainActor.assumeIsolated {
+                self?.minimized.endSettling(pid)
+                self?.scanMinimizedWindows()
             }
         }
     }
@@ -87,10 +156,13 @@ final class SystemApplicationProvider: ApplicationProviding {
                 running.unhide()
             }
             running.activate()
-            placer.restoreMinimisedWindow(pid: running.processIdentifier)
+
+            let pid = running.processIdentifier
+            let restored = placer.restoreMinimisedWindow(pid: pid)
+            if let restored { windowWasRestored(pid: pid, index: restored) }
 
             if let displayID {
-                placer.place(pid: running.processIdentifier, onto: displayID)
+                placer.place(pid: pid, onto: displayID, afterRestoring: restored != nil)
             }
             return
         }
@@ -117,40 +189,47 @@ final class SystemApplicationProvider: ApplicationProviding {
         NSWorkspace.shared.open(URL(fileURLWithPath: path))
     }
 
-    /// Every minimised window across the running applications.
+    /// Every minimised window across the running applications, as last scanned.
     ///
-    /// Read through the Accessibility API on demand rather than tracked, because
     /// macOS posts no notification when a window is minimised — the same absence
-    /// that forces the Dock-location poll (T10). Reading on refresh is the
-    /// cheaper of the two wrongs: a stale tile until the next refresh, rather
-    /// than a timer interrogating every process on the machine.
+    /// that forces the Dock-location poll (T10) — so this catches up when the
+    /// user next switches app. A stale tile until then is cheaper than a timer
+    /// interrogating every process on the machine.
     ///
     /// Without Accessibility permission this is empty, which the dock treats as
     /// "none" — the section simply does not appear, rather than appearing empty.
     var minimizedWindows: [WindowTile] {
         guard placer.hasPermission else { return [] }
 
-        return runningApplications.flatMap { application -> [WindowTile] in
-            guard let running = runningApplication(for: application.bundleIdentifier)
-            else { return [] }
-
-            return placer.minimizedWindows(pid: running.processIdentifier)
-                .map { found in
-                    WindowTile(
-                        title: found.title,
-                        application: application,
-                        processIdentifier: running.processIdentifier,
-                        windowIndex: found.index
-                    )
-                }
+        return regularApplications.flatMap { application in
+            minimized.windows(for: application.pid).map { found in
+                WindowTile(
+                    title: found.title,
+                    application: application.info,
+                    processIdentifier: application.pid,
+                    windowIndex: found.index
+                )
+            }
         }
     }
 
     func restore(_ window: WindowTile) {
+        let pid = window.processIdentifier
+
+        // Restored before activating: bringing the app forward reorders the
+        // very window list the tile's position refers to.
+        let target = MinimizedWindow(title: window.title, index: window.windowIndex)
+        if placer.restore(target, pid: pid) {
+            windowWasRestored(pid: pid, index: window.windowIndex)
+        } else {
+            // The tile no longer matches anything, so find out what is there.
+            minimized.request([pid])
+            scanMinimizedWindows()
+        }
+
         // Activated as well as restored: a window that returns behind whatever
         // the user was looking at reads as the click having failed.
-        runningApplication(for: window.application.bundleIdentifier)?.activate()
-        placer.restore(windowAt: window.windowIndex, pid: window.processIdentifier)
+        NSRunningApplication(processIdentifier: pid)?.activate()
     }
 
     func openTrash() {

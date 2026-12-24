@@ -76,11 +76,7 @@ final class HoverLabelPanel: NSPanel {
     }
 
     private static func solidBackground(radius: CGFloat, embedding label: NSView) -> NSView {
-        let solid = NSView()
-        solid.wantsLayer = true
-        solid.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
-        solid.layer?.cornerRadius = radius
-        solid.layer?.masksToBounds = true
+        let solid = SurfaceView(radius: radius, fill: .windowBackgroundColor)
         embedWithPadding(label, in: solid)
         return solid
     }

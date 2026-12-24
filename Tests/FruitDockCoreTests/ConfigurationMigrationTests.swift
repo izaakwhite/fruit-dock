@@ -109,4 +109,25 @@ struct ConfigurationMigrationTests {
         #expect(config.pinnedItems.isEmpty)
         #expect(!config.isPinned("com.apple.Safari"))
     }
+
+    @Test("A value this build does not understand costs only itself")
+    func invalidValuesFallBackIndividually() throws {
+        let config = try decode(#"""
+        {
+          "edge": "diagonal",
+          "iconSize": 64,
+          "showsRunningApps": "yes",
+          "pinnedItems": [
+            {"bundleIdentifier": "a", "name": "A", "path": "/A.app"},
+            {"name": "no identifier"},
+            {"bundleIdentifier": "b", "name": "B", "path": "/B.app"}
+          ]
+        }
+        """#)
+
+        #expect(config.edge == .bottom)
+        #expect(config.showsRunningApps)
+        #expect(config.iconSize == 64)
+        #expect(config.pinnedItems.map(\.bundleIdentifier) == ["a", "b"])
+    }
 }

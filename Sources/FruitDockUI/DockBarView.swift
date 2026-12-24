@@ -32,28 +32,98 @@ final class DockBarView: NSView {
 
     private var elements: [DockElement] = []
     private let stack = NSStackView()
-    private let isVertical: Bool
+    private let edge: DockEdge
+    private var isVertical: Bool { edge.isVertical }
+
+    /// Where the dock's background belongs. Smaller than this view whenever
+    /// magnification is on: the view then also covers the empty room that tiles
+    /// grow into, and the background must not.
+    let backgroundGuide = NSLayoutGuide()
+    private var backgroundBreadth: NSLayoutConstraint!
+    /// Slides the run along the edge so the point under the cursor stays put.
+    private var runOffset: NSLayoutConstraint!
+
+    /// One arranged element, and the constraints that magnification resizes.
+    private struct Slot {
+        var isTile: Bool
+        var length: NSLayoutConstraint
+        var breadth: NSLayoutConstraint
+        var icon: IconView?
+    }
+    private var slots: [Slot] = []
+    private weak var trashTile: IconView?
+    private var trashIsFull = false
+
+    /// The icon whose label is showing, so the label can follow as it grows.
+    private var hovered: (icon: IconView, label: String)?
 
     /// Fitted to this bar's display *and* to how much it currently holds, so a
     /// laptop and a large monitor each get a dock proportionate to what they
     /// are, and neither overflows as apps open. Set through `update`.
     private(set) var iconSize: CGFloat
 
-    init(isVertical: Bool, iconSize: CGFloat = defaultIconSize) {
-        self.isVertical = isVertical
+    init(edge: DockEdge, iconSize: CGFloat = defaultIconSize) {
+        self.edge = edge
         self.iconSize = iconSize
         super.init(frame: .zero)
 
+        setAccessibilityElement(true)
+        setAccessibilityRole(.toolbar)
+        setAccessibilityLabel("fruit-dock")
+
         stack.orientation = isVertical ? .vertical : .horizontal
         stack.spacing = Self.spacing
-        stack.alignment = isVertical ? .centerX : .centerY
+        // Against the screen edge, so a magnified tile grows away from it.
+        stack.alignment = switch edge {
+        case .bottom: .bottom
+        case .top: .top
+        case .left: .leading
+        case .right: .trailing
+        }
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
+        addLayoutGuide(backgroundGuide)
 
-        NSLayoutConstraint.activate([
-            stack.centerXAnchor.constraint(equalTo: centerXAnchor),
-            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
-        ])
+        let guide = backgroundGuide
+        let padding = Self.padding
+        let breadth = Self.metrics.breadth(iconSize: iconSize)
+
+        if isVertical {
+            runOffset = stack.centerYAnchor.constraint(equalTo: centerYAnchor)
+            backgroundBreadth = guide.widthAnchor.constraint(equalToConstant: breadth)
+            NSLayoutConstraint.activate([
+                guide.topAnchor.constraint(equalTo: stack.topAnchor, constant: -padding),
+                guide.bottomAnchor.constraint(equalTo: stack.bottomAnchor, constant: padding),
+            ])
+        } else {
+            runOffset = stack.centerXAnchor.constraint(equalTo: centerXAnchor)
+            backgroundBreadth = guide.heightAnchor.constraint(equalToConstant: breadth)
+            NSLayoutConstraint.activate([
+                guide.leadingAnchor.constraint(equalTo: stack.leadingAnchor, constant: -padding),
+                guide.trailingAnchor.constraint(equalTo: stack.trailingAnchor, constant: padding),
+            ])
+        }
+        NSLayoutConstraint.activate([runOffset, backgroundBreadth])
+
+        let pins: [NSLayoutConstraint] = switch edge {
+        case .bottom: [
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -padding),
+            guide.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ]
+        case .top: [
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: padding),
+            guide.topAnchor.constraint(equalTo: topAnchor),
+        ]
+        case .left: [
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: padding),
+            guide.leadingAnchor.constraint(equalTo: leadingAnchor),
+        ]
+        case .right: [
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -padding),
+            guide.trailingAnchor.constraint(equalTo: trailingAnchor),
+        ]
+        }
+        NSLayoutConstraint.activate(pins)
     }
 
     @available(*, unavailable)
@@ -67,8 +137,34 @@ final class DockBarView: NSView {
         didSet { if maximumMagnification != oldValue { applyMagnification() } }
     }
 
-    /// Cursor position along the run in tiles, or nil when the pointer is away.
-    private var cursorInTiles: Double?
+    /// Whether tiles grow under the cursor at all.
+    var magnifies: Bool { maximumMagnification > 1 }
+
+    /// Reports that the dock's outline changed, so its shadow can follow.
+    var onMagnify: () -> Void = {}
+
+    /// Cursor position in points from the start of the *resting* run. Kept
+    /// while the effect eases out, so tiles shrink from where they were.
+    private var cursor: Double?
+
+    /// How much of the magnification is applied, eased between 0 and 1 as the
+    /// pointer comes and goes. While it stays over the dock the sizes follow it
+    /// exactly, so only arriving and leaving need smoothing.
+    private var strength: Double = 0
+    private var targetStrength: Double = 0
+    private var easing: CADisplayLink?
+    private static let easingDuration: TimeInterval = 0.12
+
+    /// Room magnified tiles need beyond the resting bar: `along` at each end of
+    /// the run, `across` on the side facing away from the screen edge.
+    static func headroom(
+        tileCount: Int, iconSize: CGFloat, maximum: CGFloat
+    ) -> (along: CGFloat, across: CGFloat) {
+        guard maximum > 1 else { return (0, 0) }
+        let along = DockMagnification.maximumGrowth(
+            tileCount: tileCount, tileSize: iconSize, maximum: maximum)
+        return (along.rounded(.up), (iconSize * (maximum - 1)).rounded(.up))
+    }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -86,36 +182,105 @@ final class DockBarView: NSView {
         )
     }
 
-    override func mouseMoved(with event: NSEvent) {
-        guard maximumMagnification > 1 else { return }
-
-        let point = convert(event.locationInWindow, from: nil)
-        let along = isVertical ? bounds.maxY - point.y : point.x
-        let pitch = iconSize + Self.spacing
-
-        // Measured from the first tile's centre, so a cursor sitting between
-        // two tiles lands on a fraction and raises both.
-        cursorInTiles = pitch > 0 ? (Double(along) - Double(Self.padding + iconSize / 2)) / Double(pitch) : nil
-        applyMagnification()
-    }
+    override func mouseEntered(with event: NSEvent) { trackCursor(event) }
+    override func mouseMoved(with event: NSEvent) { trackCursor(event) }
 
     override func mouseExited(with event: NSEvent) {
-        cursorInTiles = nil
+        setMagnifying(false)
+    }
+
+    private func setMagnifying(_ isOn: Bool) {
+        targetStrength = isOn ? 1 : 0
+        guard strength != targetStrength else { return }
+
+        // Under Reduce Motion the sizes still change, without the easing.
+        if SystemAppearance.reducesMotion || window?.isVisible != true {
+            strength = targetStrength
+            finishEasing()
+        } else if easing == nil {
+            let link = displayLink(target: self, selector: #selector(ease(_:)))
+            link.add(to: .main, forMode: .common)
+            easing = link
+        }
+    }
+
+    @objc private func ease(_ link: CADisplayLink) {
+        let step = (link.targetTimestamp - link.timestamp) / Self.easingDuration
+        strength = targetStrength > strength
+            ? min(strength + step, targetStrength)
+            : max(strength - step, targetStrength)
+
+        if strength == targetStrength { finishEasing() } else { applyMagnification() }
+    }
+
+    private func finishEasing() {
+        // A display link retains its target, and must not run while idle.
+        easing?.invalidate()
+        easing = nil
+        if targetStrength == 0 { cursor = nil }
         applyMagnification()
     }
 
-    private func applyMagnification() {
-        let tiles = stack.arrangedSubviews.compactMap { $0 as? IconView }
-        guard !tiles.isEmpty else { return }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard window == nil else { return }
+        easing?.invalidate()
+        easing = nil
+        strength = 0
+        targetStrength = 0
+        cursor = nil
+        applyMagnification()
+    }
 
-        let scales = DockMagnification.scales(
-            count: tiles.count,
-            cursor: maximumMagnification > 1 ? cursorInTiles : nil,
-            maximum: Double(maximumMagnification)
-        )
-        for (tile, scale) in zip(tiles, scales) {
-            tile.magnification = CGFloat(scale)
+    private func trackCursor(_ event: NSEvent) {
+        guard magnifies else { return }
+
+        let point = convert(event.locationInWindow, from: nil)
+
+        // This view includes empty room around the dock, and passing through
+        // that is not hovering the dock. A tile already grown into it is.
+        let isOverDock = backgroundGuide.frame.contains(point)
+            || (strength > 0 && slots.contains { slot in
+                guard let icon = slot.icon else { return false }
+                return icon.convert(icon.bounds, to: self).contains(point)
+            })
+
+        if isOverDock {
+            let along = isVertical ? bounds.maxY - point.y : point.x - bounds.minX
+            let middle = (isVertical ? bounds.height : bounds.width) / 2
+            cursor = Double(along - (middle - restingRunLength / 2))
+            applyMagnification()
         }
+        setMagnifying(isOverDock)
+    }
+
+    private var restingRunLength: CGFloat {
+        let extents = elements.map { Self.extent(of: $0, iconSize: iconSize) }
+        return extents.reduce(0, +) + CGFloat(max(extents.count - 1, 0)) * Self.spacing
+    }
+
+    /// Resizes the tiles for the current cursor position.
+    ///
+    /// Tiles are resized rather than drawn scaled, so neighbours make room and
+    /// a click or a hover lands on the tile that is visibly there.
+    private func applyMagnification() {
+        let run = DockMagnification.run(
+            extents: elements.map { Double(Self.extent(of: $0, iconSize: iconSize)) },
+            magnifies: elements.map(\.isTile),
+            cursor: magnifies ? cursor : nil,
+            maximum: 1 + (Double(maximumMagnification) - 1) * strength,
+            spacing: Double(Self.spacing)
+        )
+
+        for (slot, scale) in zip(slots, run.scales) where slot.isTile {
+            slot.length.constant = iconSize * scale
+            slot.breadth.constant = iconSize * scale + Self.indicatorLane
+        }
+        runOffset.constant = run.shift
+        (superview ?? self).layoutSubtreeIfNeeded()
+
+        reportHover()
+        onMagnify()
     }
 
     /// Extent one element occupies along the dock's long axis.
@@ -156,13 +321,20 @@ final class DockBarView: NSView {
         // there are, so launching an app can change the size without changing
         // the list, and quitting one can change the list without changing the
         // size.
-        guard elements != self.elements || iconSize != self.iconSize else { return }
+        guard elements != self.elements || iconSize != self.iconSize else {
+            // The Trash fills and empties without the list changing.
+            refreshTrash()
+            return
+        }
 
         self.elements = elements
         self.iconSize = iconSize
+        backgroundBreadth.constant = Self.metrics.breadth(iconSize: iconSize)
 
         // Any hovered icon is about to be destroyed; its label must go too.
+        hovered = nil
         onHover(nil)
+        slots = []
 
         for view in stack.arrangedSubviews {
             stack.removeArrangedSubview(view)
@@ -171,6 +343,27 @@ final class DockBarView: NSView {
         for element in elements {
             stack.addArrangedSubview(makeView(for: element))
         }
+        // The pointer may still be over the dock that was just rebuilt.
+        if cursor != nil { applyMagnification() }
+    }
+
+    private func refreshTrash(force: Bool = false) {
+        guard let trashTile else { return }
+        let isFull = Self.trashHasContents
+        guard force || isFull != trashIsFull else { return }
+
+        trashIsFull = isFull
+        trashTile.setIcon(trashIcon(isFull: isFull), label: Self.trashLabel(isFull: isFull))
+    }
+
+    private static func trashLabel(isFull: Bool) -> String {
+        isFull ? "Trash — Full" : "Trash"
+    }
+
+    /// The Trash artwork is a different file in dark mode, chosen when drawn.
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        refreshTrash(force: true)
     }
 
     private func makeView(for element: DockElement) -> NSView {
@@ -183,14 +376,16 @@ final class DockBarView: NSView {
 
         case .trash:
             let isFull = Self.trashHasContents
-            let label = isFull ? "Trash — Full" : "Trash"
             let trash = IconView(
                 icon: trashIcon(isFull: isFull),
-                label: label,
-                isRunning: false
+                label: Self.trashLabel(isFull: isFull),
+                isRunning: false,
+                edge: edge
             )
             trash.onActivate = { [weak self] in self?.actionHandler?.openTrash() }
-            attachHoverReporting(to: trash, label: label)
+            attachHoverReporting(to: trash)
+            trashTile = trash
+            trashIsFull = isFull
             view = trash
 
         case .folder(let folder):
@@ -201,10 +396,11 @@ final class DockBarView: NSView {
             let icon = IconView(
                 icon: NSWorkspace.shared.icon(forFile: folder.path),
                 label: folder.name,
-                isRunning: false
+                isRunning: false,
+                edge: edge
             )
             icon.onActivate = { [weak self] in self?.actionHandler?.open(folder) }
-            attachHoverReporting(to: icon, label: folder.name)
+            attachHoverReporting(to: icon)
             view = icon
 
         case .minimizedWindow(let window):
@@ -216,10 +412,11 @@ final class DockBarView: NSView {
             let icon = IconView(
                 icon: Self.minimizedIcon(for: window),
                 label: window.label,
-                isRunning: false
+                isRunning: false,
+                edge: edge
             )
             icon.onActivate = { [weak self] in self?.actionHandler?.restore(window) }
-            attachHoverReporting(to: icon, label: window.label)
+            attachHoverReporting(to: icon)
             view = icon
 
         case .app(let entry):
@@ -227,7 +424,8 @@ final class DockBarView: NSView {
             let icon = IconView(
                 icon: NSWorkspace.shared.icon(forFile: application.path),
                 label: application.name,
-                isRunning: entry.isRunning
+                isRunning: entry.isRunning,
+                edge: edge
             )
             icon.onActivate = { [weak self] in
                 self?.actionHandler?.activate(application, on: self?.displayID)
@@ -237,31 +435,49 @@ final class DockBarView: NSView {
                 : nil
             icon.onTogglePin = { [weak self] in self?.actionHandler?.togglePin(application) }
             icon.isCurrentlyPinned = actionHandler?.isPinned(application) ?? entry.isPinned
-            attachHoverReporting(to: icon, label: application.name)
+            attachHoverReporting(to: icon)
             view = icon
         }
 
         view.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            view.widthAnchor.constraint(equalToConstant: isVertical ? iconSize : extent),
-            view.heightAnchor.constraint(
-                equalToConstant: isVertical ? extent : iconSize + Self.indicatorLane
-            ),
-        ])
+        let breadth = iconSize + Self.indicatorLane
+        let slot = Slot(
+            isTile: element.isTile,
+            length: (isVertical ? view.heightAnchor : view.widthAnchor)
+                .constraint(equalToConstant: extent),
+            breadth: (isVertical ? view.widthAnchor : view.heightAnchor)
+                .constraint(equalToConstant: breadth),
+            icon: view as? IconView
+        )
+        NSLayoutConstraint.activate([slot.length, slot.breadth])
+        slots.append(slot)
+
+        // The bar resizes tiles itself when magnifying; a second scale on top
+        // would push the icon out of its own tile.
+        slot.icon?.growsOnHover = !magnifies
         return view
     }
 
-    private func attachHoverReporting(to icon: IconView, label: String) {
+    private func attachHoverReporting(to icon: IconView) {
         icon.onHoverChange = { [weak self, weak icon] isHovered in
             guard let self, let icon else { return }
-            guard isHovered else {
+            if isHovered {
+                self.hovered = (icon, icon.label)
+                self.reportHover()
+            } else if self.hovered?.icon === icon {
+                // Only the current icon may clear the label. Between two tiles,
+                // the exit can arrive after the next one's enter.
+                self.hovered = nil
                 self.onHover(nil)
-                return
             }
-            // Reported in window coordinates; the panel converts to screen,
-            // since only it knows which window it belongs to.
-            self.onHover((label, icon.convert(icon.bounds, to: nil)))
         }
+    }
+
+    /// Reported in window coordinates; the panel converts to screen, since
+    /// only it knows which window it belongs to.
+    private func reportHover() {
+        guard let hovered else { return }
+        onHover((hovered.label, hovered.icon.convert(hovered.icon.bounds, to: nil)))
     }
 
     private static var trashPath: String {
@@ -270,11 +486,16 @@ final class DockBarView: NSView {
 
     /// Whether anything is in the Trash, which decides which icon to draw.
     ///
-    /// Hidden files are included: `.DS_Store` aside, an item the Finder shows
-    /// as present should not read as empty here.
+    /// From metadata rather than a listing, which needs Full Disk Access and
+    /// reads as empty when refused — see `TrashState`.
     private static var trashHasContents: Bool {
-        let contents = try? FileManager.default.contentsOfDirectory(atPath: trashPath)
-        return contents?.contains { $0 != ".DS_Store" } ?? false
+        var directory = stat()
+        var metadata = stat()
+        let isReadable = lstat(trashPath, &directory) == 0
+        return TrashState.isFull(
+            linkCount: isReadable ? Int(directory.st_nlink) : nil,
+            hasFinderMetadata: lstat(trashPath + "/.DS_Store", &metadata) == 0
+        )
     }
 
     /// The Dock's own Trash artwork, matching state and appearance.
@@ -358,6 +579,11 @@ private final class SeparatorView: NSView {
 @MainActor
 private final class IconView: NSView {
     private let isRunning: Bool
+    private let edge: DockEdge
+    private(set) var label: String
+
+    /// Off when the bar is magnifying, which resizes the whole tile instead.
+    var growsOnHover = true
 
     var onActivate: (() -> Void)?
     var onQuit: (() -> Void)?
@@ -375,8 +601,10 @@ private final class IconView: NSView {
         }
     }
 
-    init(icon: NSImage, label: String, isRunning: Bool) {
+    init(icon: NSImage, label: String, isRunning: Bool, edge: DockEdge) {
         self.isRunning = isRunning
+        self.edge = edge
+        self.label = label
         super.init(frame: .zero)
         wantsLayer = true
 
@@ -388,12 +616,55 @@ private final class IconView: NSView {
         imageView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(imageView)
 
+        // A square filling the tile except for the indicator's lane, which is
+        // beside the icon rather than under it when the dock is on a side.
         NSLayoutConstraint.activate([
             imageView.topAnchor.constraint(equalTo: topAnchor),
+            imageView.heightAnchor.constraint(equalTo: imageView.widthAnchor),
+        ])
+        let pins: [NSLayoutConstraint] = switch edge {
+        case .bottom, .top: [
             imageView.leadingAnchor.constraint(equalTo: leadingAnchor),
             imageView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            imageView.heightAnchor.constraint(equalTo: widthAnchor),
-        ])
+        ]
+        case .left: [
+            imageView.bottomAnchor.constraint(equalTo: bottomAnchor),
+            imageView.trailingAnchor.constraint(equalTo: trailingAnchor),
+        ]
+        case .right: [
+            imageView.bottomAnchor.constraint(equalTo: bottomAnchor),
+            imageView.leadingAnchor.constraint(equalTo: leadingAnchor),
+        ]
+        }
+        NSLayoutConstraint.activate(pins)
+
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(label)
+        if isRunning { setAccessibilityValue("Running") }
+    }
+
+    func setIcon(_ icon: NSImage, label: String) {
+        imageView.image = icon
+        self.label = label
+        setAccessibilityLabel(label)
+    }
+
+    // MARK: - Accessibility
+
+    /// The image is part of the button, not a second thing to land on.
+    override func accessibilityChildren() -> [Any]? { [] }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard let onActivate else { return false }
+        onActivate()
+        return true
+    }
+
+    override func accessibilityPerformShowMenu() -> Bool {
+        guard let menu = makeMenu() else { return false }
+        menu.popUp(positioning: nil, at: NSPoint(x: bounds.midX, y: bounds.midY), in: self)
+        return true
     }
 
     @available(*, unavailable)
@@ -438,19 +709,7 @@ private final class IconView: NSView {
         onActivate?()
     }
 
-    /// Magnification applied by the bar, which is the only thing that knows
-    /// where the cursor is relative to every other tile.
-    ///
-    /// Separate from `isHovered` on purpose: a tile two places away magnifies
-    /// without being hovered, and must not take the highlight or the label.
-    var magnification: CGFloat = 1 {
-        didSet {
-            guard magnification != oldValue else { return }
-            applyHoverScale()
-        }
-    }
-
-    /// Grows the icon under the cursor, and its neighbours by less.
+    /// Grows the icon under the cursor slightly, when the bar is not magnifying.
     ///
     /// Anchored at the bottom edge so tiles rise out of the dock rather than
     /// growing through it, which is what Apple's does — the dock is at an edge
@@ -459,9 +718,12 @@ private final class IconView: NSView {
     /// Under Reduce Motion the scale is applied without animation rather than
     /// skipped — the affordance survives, the movement does not.
     private func applyHoverScale() {
-        // Whichever is larger, so a plain hover still responds when
-        // magnification is switched off in System Settings.
-        let scale = max(magnification, isHovered ? 1.12 : 1)
+        guard growsOnHover else { return }
+
+        // No further than the bar's padding: past that is outside the window,
+        // where a large icon would be cut off.
+        let side = max(imageView.frame.height, 1)
+        let scale = isHovered ? min(1.12, 1 + DockBarView.padding / side) : 1
 
         imageView.layer?.anchorPoint = CGPoint(x: 0.5, y: 0)
         imageView.layer?.position = CGPoint(x: imageView.frame.midX, y: imageView.frame.minY)
@@ -484,7 +746,9 @@ private final class IconView: NSView {
     }
 
     /// Right-click context menu. FR-3.5.
-    override func menu(for event: NSEvent) -> NSMenu? {
+    override func menu(for event: NSEvent) -> NSMenu? { makeMenu() }
+
+    private func makeMenu() -> NSMenu? {
         let menu = NSMenu()
 
         if onQuit != nil {
@@ -511,18 +775,20 @@ private final class IconView: NSView {
         super.draw(dirtyRect)
 
         if isHovered {
-            let iconArea = NSRect(
-                x: 0, y: bounds.height - bounds.width,
-                width: bounds.width, height: bounds.width
-            )
+            let iconArea = imageView.frame
             NSColor.labelColor.withAlphaComponent(0.10).setFill()
             NSBezierPath(roundedRect: iconArea.insetBy(dx: -1, dy: -1), xRadius: 9, yRadius: 9).fill()
         }
 
         guard isRunning else { return }
         let diameter: CGFloat = 4.5
-        let dot = NSRect(
-            x: bounds.midX - diameter / 2, y: 1, width: diameter, height: diameter)
+        // On the screen-edge side of the icon, as Apple's Dock draws it.
+        let origin = switch edge {
+        case .bottom, .top: NSPoint(x: bounds.midX - diameter / 2, y: 1)
+        case .left: NSPoint(x: 1, y: bounds.midY - diameter / 2)
+        case .right: NSPoint(x: bounds.maxX - diameter - 1, y: bounds.midY - diameter / 2)
+        }
+        let dot = NSRect(origin: origin, size: NSSize(width: diameter, height: diameter))
         // Full-strength label colour, so the indicator reads without relying
         // on hue — Differentiate Without Color safe.
         NSColor.labelColor.withAlphaComponent(0.85).setFill()

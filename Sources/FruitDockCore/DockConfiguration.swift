@@ -123,33 +123,39 @@ public struct DockConfiguration: Codable, Equatable, Sendable {
     /// Decoded field by field with defaults rather than relying on the
     /// synthesized initialiser.
     ///
-    /// Settings written by an older build are missing any key added since.
-    /// Synthesized `Codable` treats a missing key as an error, which would
-    /// throw away every setting the user had — so each field falls back to its
-    /// default instead. This is what makes adding a field a non-event.
+    /// Settings written by an older build are missing any key added since, and
+    /// settings written by a newer one may hold values this build does not
+    /// know. Synthesized `Codable` treats both as errors, which would throw
+    /// away every setting the user had — so each field falls back to its own
+    /// default instead, and one bad value costs only itself.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let fallback = DockConfiguration()
 
-        schemaVersion = try container.decodeIfPresent(Int.self, forKey: .schemaVersion)
-            ?? fallback.schemaVersion
-        disabledDisplays = try container.decodeIfPresent(Set<DisplayID>.self, forKey: .disabledDisplays)
-            ?? fallback.disabledDisplays
-        edge = try container.decodeIfPresent(DockEdge.self, forKey: .edge)
-            ?? fallback.edge
-        iconSize = try container.decodeIfPresent(Double.self, forKey: .iconSize)
-            ?? fallback.iconSize
-        magnifies = try container.decodeIfPresent(Bool.self, forKey: .magnifies)
-            ?? fallback.magnifies
-        largeIconSize = try container.decodeIfPresent(Double.self, forKey: .largeIconSize)
-            ?? fallback.largeIconSize
-        pinnedItems = try container.decodeIfPresent([DockItem].self, forKey: .pinnedItems)
-            ?? fallback.pinnedItems
-        showsRunningApps = try container.decodeIfPresent(Bool.self, forKey: .showsRunningApps)
-            ?? fallback.showsRunningApps
-        showsRecentApps = try container.decodeIfPresent(Bool.self, forKey: .showsRecentApps)
-            ?? fallback.showsRecentApps
-        avoidsSystemDockDisplay = try container.decodeIfPresent(Bool.self, forKey: .avoidsSystemDockDisplay)
-            ?? fallback.avoidsSystemDockDisplay
+        func value<T: Decodable>(_ key: CodingKeys, or fallback: T) -> T {
+            (try? container.decodeIfPresent(T.self, forKey: key)) ?? fallback
+        }
+
+        schemaVersion = value(.schemaVersion, or: fallback.schemaVersion)
+        disabledDisplays = value(.disabledDisplays, or: fallback.disabledDisplays)
+        edge = value(.edge, or: fallback.edge)
+        iconSize = value(.iconSize, or: fallback.iconSize)
+        magnifies = value(.magnifies, or: fallback.magnifies)
+        largeIconSize = value(.largeIconSize, or: fallback.largeIconSize)
+        // Per item as well: one unreadable pin must not unpin everything else.
+        pinnedItems = value(.pinnedItems, or: [Lenient<DockItem>]()).compactMap(\.value)
+        showsRunningApps = value(.showsRunningApps, or: fallback.showsRunningApps)
+        showsRecentApps = value(.showsRecentApps, or: fallback.showsRecentApps)
+        avoidsSystemDockDisplay = value(
+            .avoidsSystemDockDisplay, or: fallback.avoidsSystemDockDisplay)
+    }
+}
+
+/// Decodes to nil instead of throwing, so an array can skip a bad element.
+private struct Lenient<Wrapped: Decodable>: Decodable {
+    let value: Wrapped?
+
+    init(from decoder: any Decoder) throws {
+        value = try? Wrapped(from: decoder)
     }
 }

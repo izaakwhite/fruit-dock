@@ -125,6 +125,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let menu = NSMenu()
         menu.delegate = self
+        // Otherwise AppKit enables every item that has a target, overriding the
+        // display items this menu disables on purpose.
+        menu.autoenablesItems = false
         applicationsMenu.delegate = self
         statusItem.menu = menu
     }
@@ -293,6 +296,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         item.target = self
         item.state = granted ? .on : .off
+        item.isEnabled = !granted
         item.toolTip = granted
             ? "fruit-dock has Accessibility access and can move a window to the display you clicked."
             : "Without Accessibility access apps still open — macOS just chooses the display."
