@@ -48,6 +48,23 @@ final class SystemDockDefaultsReader: SystemDockReading {
         defaults?.bool(forKey: SystemDockPreferences.magnificationKey) ?? false
     }
 
+    var autoHides: Bool {
+        // Off by default in System Settings, so absent agrees with false.
+        defaults?.bool(forKey: SystemDockPreferences.autoHideKey) ?? false
+    }
+
+    var autoHideDelay: Double? { number(forKey: SystemDockPreferences.autoHideDelayKey) }
+    var autoHideTimeModifier: Double? {
+        number(forKey: SystemDockPreferences.autoHideTimeModifierKey)
+    }
+
+    /// Nil when unset, which `double(forKey:)` alone would report as zero: a
+    /// delay of none at all, and a meaningful setting in its own right.
+    private func number(forKey key: String) -> Double? {
+        guard let defaults, defaults.object(forKey: key) != nil else { return nil }
+        return defaults.double(forKey: key)
+    }
+
     var tileSize: Double? {
         // Absent on a Mac whose Dock size was never changed, and nil must mean
         // that rather than zero — a zero here would produce icons of no size.

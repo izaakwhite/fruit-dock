@@ -45,10 +45,10 @@ final class InstalledApplicationScanner: InstalledApplicationProviding {
             options: [.skipsHiddenFiles, .skipsPackageDescendants]
         ) else { return [] }
 
-        return contents.compactMap(application(at:))
+        return contents.compactMap(Self.application(at:))
     }
 
-    private func application(at url: URL) -> ApplicationInfo? {
+    static func application(at url: URL) -> ApplicationInfo? {
         guard url.pathExtension == "app" else { return nil }
 
         // An identifier is required rather than synthesised: it is what

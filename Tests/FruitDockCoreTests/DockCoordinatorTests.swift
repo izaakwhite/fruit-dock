@@ -37,8 +37,10 @@ struct DockCoordinatorTests {
             applicationProvider: appProvider,
             systemDock: systemDock,
             applicationCatalog: catalog,
+            fileOperations: FakeFileOperations(),
             store: store,
-            presenter: presenter
+            presenter: presenter,
+            widgetSystem: FakeWidgetSystem()
         )
         return (coordinator, displayProvider, appProvider, store, presenter, systemDock, catalog)
     }
@@ -292,6 +294,98 @@ struct DockCoordinatorTests {
         #expect(subject.apps.quit == [Fixture.safari])
     }
 
+    @Test("Previews are off until asked for, and the presenter is told either way")
+    func previewsAreOptIn() {
+        let subject = makeSubject()
+        subject.coordinator.start()
+        #expect(subject.presenter.showsWindowPreviews == false)
+
+        subject.coordinator.setShowsWindowPreviews(true)
+        #expect(subject.presenter.showsWindowPreviews == true)
+        #expect(subject.store.stored?.showsWindowPreviews == true)
+    }
+
+    @Test("A saved choice to show previews applies at launch")
+    func previewsAreRestored() {
+        let subject = makeSubject(configuration: DockConfiguration(showsWindowPreviews: true))
+        subject.coordinator.start()
+        #expect(subject.presenter.showsWindowPreviews == true)
+    }
+
+    // MARK: - Auto-hide
+
+    @Test("The presenter learns whether to hide docks before it shows any")
+    func autoHideAppliesAtLaunch() {
+        // Afterwards would show a dock and then snatch it away.
+        let subject = makeSubject(configuration: DockConfiguration(autoHides: true))
+        subject.coordinator.start()
+
+        #expect(subject.presenter.autoHideTimings
+            == [AutoHideTiming(delay: nil, timeModifier: nil)])
+        #expect(subject.presenter.displaysAtAutoHide == [[]])
+        #expect(!subject.presenter.presentedDisplays.isEmpty)
+    }
+
+    @Test("Switching auto-hide persists it and reaches the presenter, on and off")
+    func autoHideToggle() {
+        let subject = makeSubject(configuration: .default)
+        subject.coordinator.start()
+        #expect(subject.presenter.autoHideTimings == [nil])
+
+        subject.coordinator.setAutoHides(true)
+        #expect(subject.store.stored?.autoHides == true)
+        #expect(subject.presenter.autoHideTimings.last != .some(nil))
+
+        subject.coordinator.setAutoHides(false)
+        #expect(subject.store.stored?.autoHides == false)
+        #expect(subject.presenter.autoHideTimings.last == .some(nil))
+        // The docks themselves stay: only whether they hide has changed.
+        #expect(subject.presenter.dismissAllCount == 0)
+    }
+
+    @Test("Apple's own auto-hide timing is used")
+    func autoHideTimingIsRead() {
+        let systemDock = FakeSystemDock()
+        systemDock.autoHideDelay = 0
+        systemDock.autoHideTimeModifier = 2
+        let subject = makeSubject(
+            configuration: DockConfiguration(autoHides: true), systemDock: systemDock)
+        subject.coordinator.start()
+
+        #expect(subject.presenter.autoHideTimings
+            == [AutoHideTiming(delay: 0, timeModifier: 2)])
+    }
+
+    @Test("A first launch hides if Apple's Dock does; an existing install does not")
+    func autoHideIsSeededOnce() {
+        let systemDock = FakeSystemDock()
+        systemDock.autoHides = true
+
+        #expect(makeSubject(systemDock: systemDock).coordinator.configuration.autoHides)
+        #expect(!makeSubject(systemDock: FakeSystemDock()).coordinator.configuration.autoHides)
+        #expect(!makeSubject(configuration: .default, systemDock: systemDock)
+            .coordinator.configuration.autoHides)
+    }
+
+    @Test("Choosing a window from the menu raises it")
+    func raiseForwards() {
+        let subject = makeSubject()
+        let window = OpenWindow(title: "Report", index: 0)
+        subject.apps.windows = [window]
+        #expect(subject.coordinator.openWindows(of: Fixture.safari) == [window])
+        subject.coordinator.raise(window, of: Fixture.safari)
+        #expect(subject.apps.raised == [window])
+    }
+
+    @Test("Hiding and revealing reach the application provider")
+    func hideAndRevealForward() {
+        let subject = makeSubject()
+        subject.coordinator.hide(Fixture.safari)
+        subject.coordinator.revealInFinder(Fixture.preview)
+        #expect(subject.apps.hidden == [Fixture.safari])
+        #expect(subject.apps.revealed == [Fixture.preview])
+    }
+
     @Test("Opening Trash is forwarded to the system")
     func trashForwards() {
         let subject = makeSubject()
@@ -372,7 +466,7 @@ struct DockCoordinatorTests {
         )
         subject.coordinator.start()
 
-        #expect(subject.presenter.renderedApps == [Fixture.safari, Fixture.preview])
+        #expect(subject.presenter.renderedApps == [Fixture.preview, Fixture.safari])
     }
 
     @Test("A recent app that has been deleted is not offered")

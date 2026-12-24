@@ -130,4 +130,57 @@ struct ConfigurationMigrationTests {
         #expect(config.iconSize == 64)
         #expect(config.pinnedItems.map(\.bundleIdentifier) == ["a", "b"])
     }
+
+    @Test("Settings saved before auto-hide existed leave the dock on show")
+    func autoHideDefaultsOff() throws {
+        #expect(try !decode(#"{"iconSize": 64}"#).autoHides)
+        #expect(try !decode(#"{"autoHides": "yes"}"#).autoHides)
+
+        let saved = try JSONEncoder().encode(DockConfiguration(autoHides: true))
+        #expect(try JSONDecoder().decode(DockConfiguration.self, from: saved).autoHides)
+    }
+
+    @Test("Settings saved before previews existed leave them off")
+    func previewsDefaultOff() throws {
+        #expect(try !decode(#"{"iconSize": 64}"#).showsWindowPreviews)
+        #expect(try decode(#"{"showsWindowPreviews": true}"#).showsWindowPreviews)
+    }
+
+    @Test("Settings saved before widgets existed show none")
+    func widgetsDefaultOff() throws {
+        let config = try decode(#"{"iconSize": 64}"#)
+        #expect(config.widgets.isEmpty)
+        #expect(config.clockStyle == .analogue)
+    }
+
+    @Test("Widgets keep their order through persistence")
+    func widgetsRoundTrip() throws {
+        let original = DockConfiguration(
+            widgets: [.storage, .clock, .battery], clockStyle: .digital)
+        let decoded = try JSONDecoder().decode(
+            DockConfiguration.self, from: JSONEncoder().encode(original))
+        #expect(decoded == original)
+    }
+
+    @Test("A widget this build does not know costs only itself, and a repeat is dropped")
+    func unknownWidgetIsSkipped() throws {
+        let config = try decode(#"""
+        {
+          "iconSize": 64,
+          "widgets": ["memory", "weather", 7, "clock", "memory"],
+          "clockStyle": "sundial"
+        }
+        """#)
+        #expect(config.widgets == [.memory, .clock])
+        #expect(config.clockStyle == .analogue)
+        #expect(config.iconSize == 64)
+    }
+
+    @Test("Settings saved before stacks existed remember no readable folders")
+    func readableFoldersDefaultEmpty() throws {
+        // Anything else would read a folder at launch that macOS then asks about.
+        #expect(try decode(#"{"iconSize": 64}"#).readableFolders.isEmpty)
+        #expect(try decode(#"{"readableFolders": ["/a"]}"#).readableFolders == ["/a"])
+        #expect(try decode(#"{"readableFolders": 3, "edge": "left"}"#).edge == .left)
+    }
 }

@@ -63,6 +63,12 @@ final class FakeApplicationProvider: ApplicationProviding {
         quit.append(application)
     }
 
+    private(set) var hidden: [ApplicationInfo] = []
+    private(set) var revealed: [ApplicationInfo] = []
+
+    func hide(_ application: ApplicationInfo) { hidden.append(application) }
+    func revealInFinder(_ application: ApplicationInfo) { revealed.append(application) }
+
     func openTrash() {
         trashOpenCount += 1
     }
@@ -73,6 +79,23 @@ final class FakeApplicationProvider: ApplicationProviding {
 
     func open(folderAtPath path: String) {
         openedFolders.append(path)
+    }
+
+    var windows: [OpenWindow] = []
+    private(set) var raised: [OpenWindow] = []
+
+    func openWindows(of application: ApplicationInfo) -> [OpenWindow] { windows }
+    func raise(_ window: OpenWindow, of application: ApplicationInfo) { raised.append(window) }
+
+    /// Bundle identifiers of the apps that can open whatever they are given.
+    var openers: Set<String> = []
+    private(set) var opened: [(files: [String], app: ApplicationInfo, display: DisplayID?)] = []
+
+    func canOpen(_ files: [String], with application: ApplicationInfo) -> Bool {
+        openers.contains(application.bundleIdentifier)
+    }
+    func open(_ files: [String], with application: ApplicationInfo, on displayID: DisplayID?) {
+        opened.append((files, application, displayID))
     }
 
     func restore(_ window: WindowTile) {
@@ -100,6 +123,10 @@ final class FakeSystemDock: SystemDockReading {
     /// nil is the common case, not an edge one: the key is absent on any Mac
     /// whose Dock size was never changed.
     var tileSize: Double?
+
+    var autoHides = false
+    var autoHideDelay: Double?
+    var autoHideTimeModifier: Double?
 
     init(
         persistent: [ApplicationInfo] = [],
@@ -140,6 +167,31 @@ final class FakeApplicationCatalog: InstalledApplicationProviding {
 
     func applicationExists(atPath path: String) -> Bool {
         !missingPaths.contains(path)
+    }
+}
+
+/// Records what would have happened to files, without touching any.
+@MainActor
+final class FakeFileOperations: FileOperating {
+    /// Volumes by path prefix; anything else is on the startup disk.
+    var externalPrefix = "/Volumes/"
+    private(set) var transfers: [(files: [String], folder: String, copying: Bool)] = []
+    private(set) var trashed: [[String]] = []
+
+    func location(of path: String) -> FileLocation {
+        FileLocation(path: path, volume: path.hasPrefix(externalPrefix) ? "external" : "startup")
+    }
+
+    func transfer(
+        _ files: [String], into folder: String, copying: Bool, completion: @escaping () -> Void
+    ) {
+        transfers.append((files, folder, copying))
+        completion()
+    }
+
+    func trash(_ files: [String], completion: @escaping () -> Void) {
+        trashed.append(files)
+        completion()
     }
 }
 
@@ -190,6 +242,26 @@ final class FakePresenter: DockPresenting {
     func render(_ elements: [DockElement]) {
         renderedElements = elements
         renderCount += 1
+    }
+
+    private(set) var showsWindowPreviews: Bool?
+
+    func setShowsWindowPreviews(_ shows: Bool) { showsWindowPreviews = shows }
+
+    private(set) var widgetUpdates: [(widget: DockWidget, snapshot: WidgetSnapshot)] = []
+
+    func show(_ snapshot: WidgetSnapshot, for widget: DockWidget) {
+        widgetUpdates.append((widget, snapshot))
+    }
+
+    /// Every value set, in order. A nil element is auto-hide being switched off.
+    private(set) var autoHideTimings: [AutoHideTiming?] = []
+    /// What was on screen when each arrived.
+    private(set) var displaysAtAutoHide: [Set<DisplayID>] = []
+
+    func setAutoHide(_ timing: AutoHideTiming?) {
+        autoHideTimings.append(timing)
+        displaysAtAutoHide.append(presentedDisplays)
     }
 
     func refreshAppearance() {

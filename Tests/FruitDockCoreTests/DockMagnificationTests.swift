@@ -28,7 +28,7 @@ struct DockMagnificationTests {
 
     @Test("Tiles beyond the effect's reach stay at rest")
     func beyondInfluenceIsUnscaled() {
-        #expect(DockMagnification.scale(distance: 2.5, maximum: maximum) == 1)
+        #expect(DockMagnification.scale(distance: DockMagnification.influence, maximum: maximum) == 1)
         #expect(DockMagnification.scale(distance: 9, maximum: maximum) == 1)
     }
 
@@ -47,7 +47,8 @@ struct DockMagnificationTests {
         // stop at the edge, which is what makes a magnification look
         // mechanical. Just inside the boundary the scale must be very close to
         // rest.
-        let edge = DockMagnification.scale(distance: 2.49, maximum: maximum)
+        let edge = DockMagnification.scale(
+            distance: DockMagnification.influence - 0.01, maximum: maximum)
 
         #expect(edge > 1)
         #expect(edge < 1.01)
@@ -55,7 +56,7 @@ struct DockMagnificationTests {
 
     @Test("Scaling is monotonic with distance")
     func monotonic() {
-        let scales = stride(from: 0.0, through: 2.5, by: 0.25).map {
+        let scales = stride(from: 0.0, through: DockMagnification.influence, by: 0.25).map {
             DockMagnification.scale(distance: $0, maximum: maximum)
         }
         #expect(scales == scales.sorted(by: >))
@@ -78,6 +79,23 @@ struct DockMagnificationTests {
     @Test("Zero influence disables magnification rather than dividing by zero")
     func zeroInfluence() {
         #expect(DockMagnification.scale(distance: 0, maximum: maximum, influence: 0) == 1)
+    }
+
+    @Test("The curve matches Apple's Dock, as measured")
+    func matchesMeasuredCurve() {
+        // Growth relative to the tile under the cursor, one to three tiles away.
+        let growth = [1.0, 2, 3].map { DockMagnification.scale(distance: $0, maximum: 2) - 1 }
+        for (actual, measured) in zip(growth, [0.9, 0.45, 0]) {
+            #expect(abs(actual - measured) < 0.06)
+        }
+    }
+
+    @Test("A crowded dock magnifies to the full size, even one set below its tiles")
+    func magnifiesFromTheDrawnSize() {
+        // Seen on a real Dock: `tilesize` 66, `largesize` 58, drawn at 45.
+        let maximum = DockMagnification.maximumScale(
+            largeSize: 58, tileSize: 45, isEnabled: true)
+        #expect(abs(maximum * 45 - 58) < 0.001)
     }
 
     // MARK: - Whole runs

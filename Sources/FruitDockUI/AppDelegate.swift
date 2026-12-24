@@ -89,11 +89,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             applicationProvider: SystemApplicationProvider(accessibility: accessibility),
             systemDock: SystemDockDefaultsReader(),
             applicationCatalog: InstalledApplicationScanner(),
+            fileOperations: FileOperations(),
             store: UserDefaultsConfigurationStore(),
-            presenter: presenter
+            presenter: presenter,
+            widgetSystem: WidgetSystem()
         )
         // Weak on the presenter's side; the coordinator owns the relationship.
         presenter.actionHandler = coordinator
+        presenter.dragHandler = coordinator
 
         // Reduce Transparency and friends can be toggled while running; a dock
         // that only reads them at launch is a dock that ignores them.
@@ -167,6 +170,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
         addToggle(
             to: menu,
+            title: "Automatically Hide Dock",
+            isOn: coordinator.configuration.autoHides,
+            action: #selector(toggleAutoHides(_:))
+        )
+        addToggle(
+            to: menu,
             title: "Show Running Apps",
             isOn: coordinator.configuration.showsRunningApps,
             action: #selector(toggleShowsRunningApps(_:))
@@ -186,6 +195,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(.separator())
         addAccessibilityItem(to: menu)
+        addPreviewItems(to: menu)
+        menu.addItem(WidgetsMenu.item(for: coordinator))
 
         menu.addItem(.separator())
 
@@ -303,6 +314,28 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(item)
     }
 
+    /// The switch is the user's choice and the permission is macOS's, and the
+    /// two can disagree: someone who switched previews on and then declined
+    /// keeps the dimmed icons, and needs a way to change either answer.
+    private func addPreviewItems(to menu: NSMenu) {
+        let isOn = coordinator.configuration.showsWindowPreviews
+        addToggle(
+            to: menu, title: "Show Previews of Minimised Windows",
+            isOn: isOn, action: #selector(toggleWindowPreviews(_:)))
+        menu.items.last?.toolTip =
+            "Needs Screen Recording. Pictures stay in memory and never leave this Mac."
+
+        guard isOn, !WindowPreviews.isPermitted else { return }
+        let item = NSMenuItem(
+            title: "Allow Screen Recording for Previews…",
+            action: #selector(allowScreenRecording(_:)), keyEquivalent: "")
+        item.target = self
+        item.indentationLevel = 1
+        item.toolTip = "Until then minimised windows show the app's icon. "
+            + "macOS may need fruit-dock reopened after you allow it."
+        menu.addItem(item)
+    }
+
     private func addToggle(to menu: NSMenu, title: String, isOn: Bool, action: Selector) {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
         item.target = self
@@ -320,6 +353,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func selectEdge(_ sender: NSMenuItem) {
         guard let edge = sender.representedObject as? DockEdge else { return }
         coordinator.setEdge(edge)
+    }
+
+    @objc private func toggleAutoHides(_ sender: NSMenuItem) {
+        coordinator.setAutoHides(sender.state == .off)
     }
 
     @objc private func toggleShowsRunningApps(_ sender: NSMenuItem) {
@@ -347,6 +384,16 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func grantAccessibility(_ sender: NSMenuItem) {
         accessibility.requestFromMenu()
+    }
+
+    @objc private func toggleWindowPreviews(_ sender: NSMenuItem) {
+        let isOn = sender.state == .off
+        coordinator.setShowsWindowPreviews(isOn)
+        if isOn, !WindowPreviews.isPermitted { WindowPreviews.requestPermission() }
+    }
+
+    @objc private func allowScreenRecording(_ sender: NSMenuItem) {
+        WindowPreviews.requestPermission()
     }
 
     @objc private func openSettingsPane(_ sender: NSMenuItem) {

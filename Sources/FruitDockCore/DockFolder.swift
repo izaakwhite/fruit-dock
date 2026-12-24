@@ -9,6 +9,7 @@ public struct DockFolder: Equatable, Sendable, Codable, Identifiable {
     public var path: String
     public var displayAs: DisplayStyle
     public var showAs: ViewStyle
+    public var arrangement: Arrangement
 
     public var id: String { path }
 
@@ -16,12 +17,14 @@ public struct DockFolder: Equatable, Sendable, Codable, Identifiable {
         name: String,
         path: String,
         displayAs: DisplayStyle = .stack,
-        showAs: ViewStyle = .automatic
+        showAs: ViewStyle = .automatic,
+        arrangement: Arrangement = .name
     ) {
         self.name = name
         self.path = path
         self.displayAs = displayAs
         self.showAs = showAs
+        self.arrangement = arrangement
     }
 
     /// Whether the tile shows the folder itself or its topmost item.
@@ -47,6 +50,19 @@ public struct DockFolder: Equatable, Sendable, Codable, Identifiable {
 
         public static func from(_ raw: Int?) -> ViewStyle {
             raw.flatMap(ViewStyle.init(rawValue:)) ?? .automatic
+        }
+    }
+
+    /// What the contents are sorted by. Raw values from `arrangement`.
+    public enum Arrangement: Int, Sendable, Codable {
+        case name = 1
+        case dateAdded = 2
+        case dateModified = 3
+        case dateCreated = 4
+        case kind = 5
+
+        public static func from(_ raw: Int?) -> Arrangement {
+            raw.flatMap(Arrangement.init(rawValue:)) ?? .name
         }
     }
 }

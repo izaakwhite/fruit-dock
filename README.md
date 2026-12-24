@@ -78,9 +78,12 @@ app-switcher entry.
 
 | Permission | Needed for | Without it |
 |---|---|---|
-| **Accessibility** | Opening an app on the display whose dock you clicked | Apps still launch and activate — macOS just chooses the display |
+| **Accessibility** | Opening an app on the display whose dock you clicked; minimised windows, unread badges, and window lists in menus | Apps still launch and activate — macOS just chooses the display — and the rest is left out |
+| **Screen Recording** | Showing minimised windows as pictures. Asked for only if you switch on **Show Previews of Minimised Windows** | Minimised windows show the app's icon, dimmed |
+| **Files and Folders** | Opening a folder such as Downloads from the dock. macOS asks the first time you click one | The folder opens in Finder instead |
 
-That's the only permission it requests, and it is **optional**. Everything else
+All are **optional**. Window pictures are held in memory while the window is
+minimised, never saved, and never leave your Mac. Everything else
 — showing running apps, pinning, launching, the applications browser, importing
 your Dock's contents — works with no permission at all.
 

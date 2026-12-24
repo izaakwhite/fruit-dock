@@ -27,6 +27,7 @@ public enum DockElement: Equatable, Sendable, Identifiable {
     case app(DockEntry)
     case folder(DockFolder)
     case minimizedWindow(WindowTile)
+    case widget(DockWidget)
     case separator
     case trash
 
@@ -35,6 +36,7 @@ public enum DockElement: Equatable, Sendable, Identifiable {
         case .app(let entry): entry.id
         case .folder(let folder): "folder:\(folder.path)"
         case .minimizedWindow(let window): "window:\(window.id)"
+        case .widget(let widget): "widget:\(widget.rawValue)"
         case .separator: "—separator—"
         case .trash: "—trash—"
         }
@@ -69,6 +71,7 @@ public enum DockContentBuilder {
     ///     a dock that reshuffles itself is unusable.
     ///   - running: apps currently running, from the system.
     ///   - recents: recently used apps, from Apple's Dock, most recent first.
+    ///   - widgets: the user's widgets, in their order.
     ///   - showsRunningApps: whether unpinned running apps appear after the
     ///     pinned ones. FR-3.4.
     ///   - showsRecentApps: whether the recents section appears at all.
@@ -79,6 +82,7 @@ public enum DockContentBuilder {
         recents: [ApplicationInfo] = [],
         folders: [DockFolder] = [],
         minimizedWindows: [WindowTile] = [],
+        widgets: [DockWidget] = [],
         showsRunningApps: Bool,
         showsRecentApps: Bool = false,
         showsTrash: Bool = true
@@ -113,7 +117,10 @@ public enum DockContentBuilder {
             append(item.application, isPinned: true)
         }
 
-        if showsRunningApps {
+        // With recents shown, Apple's Dock keeps unpinned running apps in that
+        // section too, after the recents themselves. Without it they directly
+        // follow the pinned ones.
+        if showsRunningApps, !showsRecentApps {
             for application in running {
                 append(application, isPinned: false)
             }
@@ -123,11 +130,10 @@ public enum DockContentBuilder {
 
         // Recents are a section of their own, behind a separator, so a tile
         // the user never chose to put there cannot be mistaken for one they
-        // did. Anything already placed above is skipped rather than repeated:
-        // an app that is pinned or running is on the dock already, and Apple's
-        // Dock likewise never lists it twice.
+        // did. Anything already placed above is skipped rather than repeated,
+        // as Apple's Dock never lists an app twice.
         if showsRecentApps {
-            let recentEntries = recents
+            let recentEntries = (recents + (showsRunningApps ? running : []))
                 .filter { seen.insert($0.bundleIdentifier).inserted }
                 .map { application in
                     DockElement.app(
@@ -144,6 +150,13 @@ public enum DockContentBuilder {
                 if !elements.isEmpty { elements.append(.separator) }
                 elements.append(contentsOf: recentEntries)
             }
+        }
+
+        // Widgets are ours, not Apple's, so they go between two of its sections
+        // rather than inside either: everything around them keeps its order.
+        if !widgets.isEmpty {
+            if !elements.isEmpty { elements.append(.separator) }
+            elements.append(contentsOf: widgets.map(DockElement.widget))
         }
 
         // Folders, minimised windows and the Trash share the last section, as

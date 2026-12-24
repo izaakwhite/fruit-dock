@@ -37,6 +37,12 @@ public protocol ApplicationProviding: AnyObject {
     /// Asks the app to quit. FR-3.5.
     func quit(_ application: ApplicationInfo)
 
+    /// Hides the app's windows, as ⌘H does.
+    func hide(_ application: ApplicationInfo)
+
+    /// Selects the app's bundle in Finder.
+    func revealInFinder(_ application: ApplicationInfo)
+
     /// Reveals the Trash in Finder.
     func openTrash()
 
@@ -52,6 +58,20 @@ public protocol ApplicationProviding: AnyObject {
 
     /// Brings a minimised window back out of the dock.
     func restore(_ window: WindowTile)
+
+    /// The app's titled windows, for its menu. Empty without Accessibility
+    /// permission, or when the app does not answer.
+    func openWindows(of application: ApplicationInfo) -> [OpenWindow]
+
+    /// Brings one of those windows to the front.
+    func raise(_ window: OpenWindow, of application: ApplicationInfo)
+
+    /// Whether the app says it can open every one of `files`.
+    func canOpen(_ files: [String], with application: ApplicationInfo) -> Bool
+
+    /// Opens `files` in the app, launching it if needed. `displayID` is as for
+    /// `activateOrLaunch`.
+    func open(_ files: [String], with application: ApplicationInfo, on displayID: DisplayID?)
 }
 
 /// Reads Apple's Dock's own preferences.
@@ -90,6 +110,13 @@ public protocol SystemDockReading: AnyObject {
     /// default. Raw and unvalidated, as with the tiles: interpreting it is the
     /// domain's job, so the clamping can be tested from literal values.
     var tileSize: Double? { get }
+
+    /// Whether Apple's Dock hides itself.
+    var autoHides: Bool { get }
+
+    /// Raw `autohide-delay` and `autohide-time-modifier`, nil when unset.
+    var autoHideDelay: Double? { get }
+    var autoHideTimeModifier: Double? { get }
 }
 
 /// Supplies the applications installed on this Mac.
@@ -108,6 +135,17 @@ public protocol InstalledApplicationProviding: AnyObject {
     /// and importing one yields an icon that cannot draw and a click that
     /// cannot launch.
     func applicationExists(atPath path: String) -> Bool
+}
+
+/// Lists what is inside a folder.
+///
+/// Reading some folders makes macOS ask the user for access, so when this is
+/// called matters as much as what it returns.
+@MainActor
+public protocol FolderReading: AnyObject {
+    /// Unsorted and without hidden files, or nil when the folder could not be
+    /// read. Must not block: macOS may be waiting on the user for an answer.
+    func contents(ofFolderAtPath path: String) async -> [StackItem]?
 }
 
 /// Persists user settings.
@@ -144,6 +182,17 @@ public protocol DockPresenting: AnyObject {
     /// Renders `elements` on every presented surface.
     func render(_ elements: [DockElement])
 
+    /// Whether minimised windows are drawn as pictures rather than as icons.
+    func setShowsWindowPreviews(_ shows: Bool)
+
+    /// Redraws one widget's tile. Separate from `render` because a widget
+    /// changes on its own, and the dock around it must not be rebuilt for that.
+    func show(_ snapshot: WidgetSnapshot, for widget: DockWidget)
+
+    /// Hides docks until the pointer reaches their edge, or stops doing so when
+    /// nil. Applies to surfaces already presented and to any presented later.
+    func setAutoHide(_ timing: AutoHideTiming?)
+
     /// Rebuilds surface chrome after a system appearance change.
     func refreshAppearance()
 }
@@ -155,14 +204,32 @@ public protocol DockActionHandling: AnyObject {
     /// be brought up on that screen rather than wherever macOS would default.
     func activate(_ application: ApplicationInfo, on displayID: DisplayID?)
     func quit(_ application: ApplicationInfo)
+    func hide(_ application: ApplicationInfo)
+    func revealInFinder(_ application: ApplicationInfo)
     func togglePin(_ application: ApplicationInfo)
     func isPinned(_ application: ApplicationInfo) -> Bool
     func openTrash()
 
-    /// Opens a pinned folder. Apple's Dock opens a fan or grid of the contents;
-    /// this reveals the folder itself until that popover exists.
+    /// Opens a pinned folder in Finder, which is also what a click falls back
+    /// to when its contents cannot be read.
     func open(_ folder: DockFolder)
+
+    /// Whether reading this folder has worked before, and so will not make
+    /// macOS ask the user for access.
+    func canReadWithoutAsking(_ folder: DockFolder) -> Bool
+
+    /// Reports how reading a folder's contents went. A failure forgets an
+    /// earlier success, since access can be withdrawn in System Settings.
+    func didRead(_ folder: DockFolder, succeeded: Bool)
 
     /// Brings a minimised window back.
     func restore(_ window: WindowTile)
+
+    func openWindows(of application: ApplicationInfo) -> [OpenWindow]
+    func raise(_ window: OpenWindow, of application: ApplicationInfo)
+
+    /// Opens whatever macOS has for the widget's subject.
+    func open(_ widget: DockWidget, on displayID: DisplayID?)
+    func remove(_ widget: DockWidget)
+    func move(_ widget: DockWidget, _ direction: WidgetMove)
 }

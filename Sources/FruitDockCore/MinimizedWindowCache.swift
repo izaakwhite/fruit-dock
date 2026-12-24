@@ -7,9 +7,14 @@ public struct MinimizedWindow: Hashable, Sendable {
     /// as windows come forward. See `WindowPlacementRules.windowToRestore`.
     public var index: Int
 
-    public init(title: String, index: Int) {
+    /// Where it will return to, in Accessibility coordinates. Tells two windows
+    /// with the same title apart; nil when the application did not say.
+    public var frame: ScreenRect?
+
+    public init(title: String, index: Int, frame: ScreenRect? = nil) {
         self.title = title
         self.index = index
+        self.frame = frame
     }
 }
 

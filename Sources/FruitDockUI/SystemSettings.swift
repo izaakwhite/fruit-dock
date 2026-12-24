@@ -12,9 +12,12 @@ enum SystemSettings {
     /// Panes the dock ever needs to send someone to.
     enum Pane {
         case accessibilityPrivacy
+        case screenRecordingPrivacy
         case dock
         case displays
         case accessibilityDisplay
+        case battery
+        case storage
 
         /// These `x-apple.systempreferences:` URLs are the documented way in,
         /// but the pane identifiers have shifted across releases. `open(_:)`
@@ -26,12 +29,21 @@ enum SystemSettings {
             return switch self {
             case .accessibilityPrivacy:
                 URL(string: base + "com.apple.preference.security?Privacy_Accessibility")
+            case .screenRecordingPrivacy:
+                URL(string: base + "com.apple.preference.security?Privacy_ScreenCapture")
             case .accessibilityDisplay:
                 URL(string: base + "com.apple.preference.universalaccess?Seeing_Display")
             case .dock:
                 URL(string: base + "com.apple.preference.dock")
             case .displays:
                 URL(string: base + "com.apple.preference.displays")
+            // Extension identifiers, as neither pane has an older name that is
+            // known to work. Read from the bundles in
+            // /System/Library/ExtensionKit on macOS 26.
+            case .battery:
+                URL(string: base + "com.apple.Battery-Settings.extension")
+            case .storage:
+                URL(string: base + "com.apple.settings.Storage")
             }
         }
     }

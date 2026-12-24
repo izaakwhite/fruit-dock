@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 import FruitDockCore
 
 /// Real `NSWorkspace`-backed implementation of `ApplicationProviding`.
@@ -185,6 +186,40 @@ final class SystemApplicationProvider: ApplicationProviding {
         }
     }
 
+    func canOpen(_ files: [String], with application: ApplicationInfo) -> Bool {
+        // By type rather than by file: a selection can be thousands of files,
+        // and this is asked while the pointer is moving.
+        var types = Set<UTType>()
+        for file in files {
+            let values = try? URL(fileURLWithPath: file).resourceValues(forKeys: [.contentTypeKey])
+            guard let type = values?.contentType else { return false }
+            types.insert(type)
+        }
+        let path = URL(fileURLWithPath: application.path).resolvingSymlinksInPath().path
+        return !types.isEmpty && types.allSatisfy { type in
+            NSWorkspace.shared.urlsForApplications(toOpen: type)
+                .contains { $0.resolvingSymlinksInPath().path == path }
+        }
+    }
+
+    func open(_ files: [String], with application: ApplicationInfo, on displayID: DisplayID?) {
+        let name = application.name
+        NSWorkspace.shared.open(
+            files.map { URL(fileURLWithPath: $0) },
+            withApplicationAt: URL(fileURLWithPath: application.path),
+            configuration: .init()
+        ) { [weak self] app, error in
+            if let error {
+                NSLog("fruit-dock: could not open files with \(name) — \(error)")
+                return
+            }
+            guard let displayID, let pid = app?.processIdentifier else { return }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self?.placer.place(pid: pid, onto: displayID) }
+            }
+        }
+    }
+
     func open(folderAtPath path: String) {
         NSWorkspace.shared.open(URL(fileURLWithPath: path))
     }
@@ -207,7 +242,8 @@ final class SystemApplicationProvider: ApplicationProviding {
                     title: found.title,
                     application: application.info,
                     processIdentifier: application.pid,
-                    windowIndex: found.index
+                    windowIndex: found.index,
+                    frame: found.frame
                 )
             }
         }
@@ -232,6 +268,23 @@ final class SystemApplicationProvider: ApplicationProviding {
         NSRunningApplication(processIdentifier: pid)?.activate()
     }
 
+    func openWindows(of application: ApplicationInfo) -> [OpenWindow] {
+        guard let running = runningApplication(for: application.bundleIdentifier) else { return [] }
+        return placer.openWindows(pid: running.processIdentifier)
+    }
+
+    func raise(_ window: OpenWindow, of application: ApplicationInfo) {
+        guard let running = runningApplication(for: application.bundleIdentifier) else { return }
+        guard !window.isMinimized else {
+            restore(WindowTile(
+                title: window.title, application: application,
+                processIdentifier: running.processIdentifier, windowIndex: window.index))
+            return
+        }
+        placer.raise(window, pid: running.processIdentifier)
+        running.activate()
+    }
+
     func openTrash() {
         NSWorkspace.shared.open(
             URL(fileURLWithPath: (NSHomeDirectory() as NSString).appendingPathComponent(".Trash"))
@@ -240,6 +293,14 @@ final class SystemApplicationProvider: ApplicationProviding {
 
     func quit(_ application: ApplicationInfo) {
         runningApplication(for: application.bundleIdentifier)?.terminate()
+    }
+
+    func hide(_ application: ApplicationInfo) {
+        runningApplication(for: application.bundleIdentifier)?.hide()
+    }
+
+    func revealInFinder(_ application: ApplicationInfo) {
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: application.path)])
     }
 
     private func runningApplication(for bundleID: String) -> NSRunningApplication? {

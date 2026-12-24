@@ -14,11 +14,21 @@ struct DockRenderingTests {
             activated.append(application.name)
         }
         func quit(_ application: ApplicationInfo) {}
+        func hide(_ application: ApplicationInfo) {}
+        func revealInFinder(_ application: ApplicationInfo) {}
         func togglePin(_ application: ApplicationInfo) {}
         func isPinned(_ application: ApplicationInfo) -> Bool { true }
         func openTrash() {}
-        func open(_ folder: DockFolder) {}
+        var openedInFinder: [String] = []
+        var readable: Set<String> = []
+        func open(_ folder: DockFolder) { openedInFinder.append(folder.path) }
+        func canReadWithoutAsking(_ folder: DockFolder) -> Bool { readable.contains(folder.path) }
+        func didRead(_ folder: DockFolder, succeeded: Bool) {
+            if succeeded { readable.insert(folder.path) } else { readable.remove(folder.path) }
+        }
         func restore(_ window: WindowTile) {}
+        func openWindows(of application: ApplicationInfo) -> [OpenWindow] { [] }
+        func raise(_ window: OpenWindow, of application: ApplicationInfo) {}
     }
 
     struct Dock {
@@ -119,17 +129,150 @@ struct DockRenderingTests {
         #expect(dock.tiles.map(dock.frame) == resting)
     }
 
-    @Test("The running indicator has a lane the icon does not cover", arguments: DockEdge.allCases)
-    func indicatorIsNotCovered(edge: DockEdge) throws {
-        let tile = try #require(dock(edge).tiles.first)
-        let icon = try #require(tile.subviews.first).frame
+    @Test("Icons are centred across the bar, clear of the running indicator",
+          arguments: DockEdge.allCases, [1, 2] as [CGFloat])
+    func iconsAreCentred(edge: DockEdge, maximum: CGFloat) throws {
+        let dock = dock(edge, maximum: maximum)
+        let tile = try #require(dock.tiles.first)
+        let icon = try #require(tile.subviews.first)
+        let frame = icon.convert(icon.bounds, to: dock.bar)
+        let background = dock.bar.backgroundGuide.frame
 
-        #expect(icon.width == 48 && icon.height == 48)
-        switch edge {
-        case .bottom, .top: #expect(icon.minY == DockBarView.indicatorLane)
-        case .left: #expect(icon.minX == DockBarView.indicatorLane)
-        case .right: #expect(tile.bounds.maxX - icon.maxX == DockBarView.indicatorLane)
+        #expect(frame.width == 48 && frame.height == 48)
+        if edge.isVertical {
+            #expect(frame.midX == background.midX)
+        } else {
+            #expect(frame.midY == background.midY)
         }
+    }
+
+    @Test("Hovering without magnification leaves the icon exactly as it was")
+    func plainHoverChangesNothing() throws {
+        let dock = dock(.bottom)
+        let tile = try #require(dock.tiles.first)
+        let icon = try #require(tile.subviews.first)
+        let resting = icon.frame
+
+        dock.move(to: NSPoint(x: dock.frame(tile).midX, y: dock.frame(tile).midY))
+
+        #expect(icon.frame == resting)
+        #expect(icon.layer.map { CATransform3DIsIdentity($0.transform) } ?? true)
+    }
+
+    @Test("A minimised window shows its picture, and the dimmed icon without one")
+    func previewFallsBackToIcon() throws {
+        let window = WindowTile(
+            title: "Report", application: ApplicationInfo(
+                bundleIdentifier: "app", name: "App",
+                path: "/System/Library/CoreServices/Finder.app"),
+            processIdentifier: 1, windowIndex: 0)
+        let bar = DockBarView(edge: .bottom)
+        bar.update(elements: [.minimizedWindow(window)], iconSize: 48)
+        let tile = try #require(
+            bar.subviews.compactMap { $0 as? NSStackView }.first?.arrangedSubviews.first)
+        let image = try #require(tile.subviews.compactMap { $0 as? NSImageView }.first)
+
+        /// Whether the middle of the tile is the picture's solid green.
+        func showsPicture() throws -> Bool {
+            let icon = try #require(image.image)
+            let bitmap = try #require(NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 64, bitsPerSample: 8,
+                samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+            icon.draw(in: NSRect(x: 0, y: 0, width: 64, height: 64))
+            NSGraphicsContext.restoreGraphicsState()
+            let pixel = try #require(bitmap.colorAt(x: 32, y: 32))
+            return pixel.greenComponent > 0.9 && pixel.redComponent < 0.1
+        }
+        #expect(try !showsPicture())
+
+        let picture = NSImage(size: NSSize(width: 160, height: 100), flipped: false) { rect in
+            NSColor(srgbRed: 0, green: 1, blue: 0, alpha: 1).setFill()
+            rect.fill()
+            return true
+        }
+        bar.artwork.preview = { $0 == window ? picture : nil }
+        bar.refreshArtwork()
+        #expect(try showsPicture())
+
+        bar.artwork.preview = { _ in nil }
+        bar.refreshArtwork()
+        #expect(try !showsPicture())
+    }
+
+    @Test("A badge is read out with the app it belongs to")
+    func badgesAreAccessible() throws {
+        let dock = dock(.bottom)
+        dock.bar.artwork.badge = { $0.name == "App 0" ? "31" : nil }
+        dock.bar.refreshArtwork()
+        #expect(dock.tiles[0].accessibilityValue() as? String == "Running, 31")
+        #expect(dock.tiles[1].accessibilityValue() as? String == "Running")
+    }
+
+    @Test("Finder offers neither Quit nor Remove, as in Apple's Dock")
+    func menusFollowApple() throws {
+        func titles(_ id: String, running: Bool) throws -> [String] {
+            let bar = DockBarView(edge: .bottom)
+            bar.update(elements: [.app(DockEntry(
+                application: ApplicationInfo(
+                    bundleIdentifier: id, name: "App",
+                    path: "/System/Library/CoreServices/Finder.app"),
+                isPinned: true, isRunning: running))], iconSize: 48)
+            let tile = try #require(
+                bar.subviews.compactMap { $0 as? NSStackView }.first?.arrangedSubviews.first)
+            let event = try #require(NSEvent.mouseEvent(
+                with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+            let menu = try #require(tile.menu(for: event))
+            return menu.items.flatMap { [$0] + ($0.submenu?.items ?? []) }
+                .filter { !$0.isSeparatorItem }.map(\.title)
+        }
+
+        #expect(try titles("com.apple.finder", running: true)
+            == ["Options", "Show in Finder", "Hide"])
+        #expect(try titles("app", running: true)
+            == ["Options", "Remove from Dock", "Show in Finder", "Hide", "Quit"])
+        #expect(try titles("app", running: false)
+            == ["Options", "Remove from Dock", "Show in Finder", "Open"])
+    }
+
+    @Test("The label's pointer stays on the bubble when it is pushed back on screen",
+          arguments: DockEdge.allCases)
+    func labelShape(edge: DockEdge) {
+        let view = HoverBubbleView()
+        view.frame = NSRect(x: 0, y: 0, width: 90, height: 31)
+        for tip in [-50, 0, 45, 500] as [CGFloat] {
+            view.setShape(edge: edge, tip: tip)
+            #expect(view.bounds.contains(view.body))
+        }
+    }
+
+    @Test("Reduce Transparency leaves no material of any kind — T8", arguments: [true, false])
+    func reducedTransparencyIsSolid(rounded: Bool) {
+        let shape = rounded
+            ? SurfaceShape.rounded(20)
+            : .path(CGPath(rect: CGRect(x: 0, y: 0, width: 80, height: 30), transform: nil))
+        func layers(_ reduced: Bool) -> [NSView] {
+            GlassSurface(style: .bubble, shape: shape, reducesTransparency: reduced).subviews
+        }
+
+        #expect(layers(true).allSatisfy { $0 is SurfaceView })
+        #expect(layers(false).contains { !($0 is SurfaceView) })
+    }
+
+    @Test("Glass is rounded again in place when the icons change size")
+    func glassFollowsRadius() throws {
+        guard #available(macOS 26, *) else { return }
+        let surface = GlassSurface(
+            style: .dock, shape: .rounded(20), reducesTransparency: false)
+        let glass = try #require(surface.subviews.first as? NSGlassEffectView)
+        #expect(glass.cornerRadius == 20)
+
+        surface.shape = .rounded(12)
+        #expect(surface.subviews.first === glass)
+        #expect(glass.cornerRadius == 12)
     }
 
     @Test("VoiceOver sees each icon as a labelled button it can press")
@@ -184,7 +327,7 @@ struct DockRenderingTests {
     @Test("Closing a dock mid-hover hides its label and leaves it at rest")
     func removalEndsHover() throws {
         let dock = dock(.bottom, maximum: 2)
-        let resting = dock.tiles.map(\.frame.size)
+        let resting = dock.tiles.map(\.frame.width)
         var label: String?
         dock.bar.onHover = { label = $0?.0 }
 
@@ -201,6 +344,6 @@ struct DockRenderingTests {
         dock.bar.removeFromSuperview()
 
         #expect(label == nil)
-        #expect(dock.tiles.map(\.frame.size) == resting)
+        #expect(dock.tiles.map(\.frame.width) == resting)
     }
 }

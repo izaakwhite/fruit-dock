@@ -12,11 +12,14 @@
 @MainActor
 public final class DockCoordinator {
     private let displayProvider: any DisplayProviding
-    private let applicationProvider: any ApplicationProviding
+    let applicationProvider: any ApplicationProviding
+    let fileOperations: any FileOperating
     private let systemDock: any SystemDockReading
     private let applicationCatalog: any InstalledApplicationProviding
     private let store: any ConfigurationStoring
     private let presenter: any DockPresenting
+    private let widgetSystem: any WidgetSystemProviding
+    private let widgetMonitor: WidgetMonitor
 
     public private(set) var configuration: DockConfiguration
 
@@ -25,15 +28,20 @@ public final class DockCoordinator {
         applicationProvider: any ApplicationProviding,
         systemDock: any SystemDockReading,
         applicationCatalog: any InstalledApplicationProviding,
+        fileOperations: any FileOperating,
         store: any ConfigurationStoring,
-        presenter: any DockPresenting
+        presenter: any DockPresenting,
+        widgetSystem: any WidgetSystemProviding
     ) {
         self.displayProvider = displayProvider
         self.applicationProvider = applicationProvider
         self.systemDock = systemDock
         self.applicationCatalog = applicationCatalog
+        self.fileOperations = fileOperations
         self.store = store
         self.presenter = presenter
+        self.widgetSystem = widgetSystem
+        self.widgetMonitor = WidgetMonitor(system: widgetSystem)
 
         // FR-4.2: unreadable or absent settings must still yield a usable app.
         if let stored = store.load() {
@@ -49,8 +57,8 @@ public final class DockCoordinator {
 
             // Someone who enlarged their Dock wanted larger icons, and that
             // intent should carry across rather than being overridden by a
-            // constant that happens to differ. This is the base size; each
-            // display then scales it — see `DockSizing`.
+            // constant that happens to differ. Each display shrinks it only
+            // when the dock would not fit — see `DockSizing`.
             seeded.iconSize = SystemDockPreferences.tileSize(systemDock.tileSize)
 
             // Magnification comes over too, so the second dock behaves like the
@@ -63,6 +71,8 @@ public final class DockCoordinator {
             if let largeSize = systemDock.largeTileSize {
                 seeded.largeIconSize = SystemDockPreferences.tileSize(largeSize)
             }
+
+            seeded.autoHides = systemDock.autoHides
 
             // Pinned apps are seeded too, not just the preferences. An empty
             // dock on first launch shows nothing but whatever happens to be
@@ -82,6 +92,9 @@ public final class DockCoordinator {
     }
 
     public func start() {
+        widgetMonitor.onChange = { [weak presenter] in presenter?.show($1, for: $0) }
+        presenter.setShowsWindowPreviews(configuration.showsWindowPreviews)
+        applyAutoHide()
         displayProvider.onDisplayChange { [weak self] in
             self?.refreshDisplays()
         }
@@ -91,11 +104,47 @@ public final class DockCoordinator {
         refreshDisplays()
     }
 
+    // MARK: - Holding still during a drag
+
+    private enum HeldRefresh { case displays, contents, appearance }
+    private var held: Set<HeldRefresh> = []
+    /// Counted, because dragging from one dock to the next can enter the second
+    /// before leaving the first.
+    private var activeDrags = 0
+
+    /// Notes a refresh for later if a drag is under way.
+    private func holds(_ refresh: HeldRefresh) -> Bool {
+        guard activeDrags > 0 else { return false }
+        held.insert(refresh)
+        return true
+    }
+
+    public func beginDrag() { activeDrags += 1 }
+
+    public func endDrag() {
+        guard activeDrags > 0 else { return }
+        activeDrags -= 1
+        guard activeDrags == 0, !held.isEmpty else { return }
+
+        let missed = held
+        held = []
+        if missed.contains(.appearance) { presenter.refreshAppearance() }
+        // Either way this ends by rendering the contents.
+        if missed.contains(.displays) { refreshDisplays() } else { refreshContents() }
+    }
+
     // MARK: - Displays
 
     /// Brings surfaces in line with the currently connected, enabled displays.
     public func refreshDisplays() {
         let connected = displayProvider.connectedDisplays
+        if holds(.displays) {
+            // A dock cannot wait for the drag when its display has gone.
+            for id in presenter.presentedDisplays.subtracting(connected.map(\.id)) {
+                presenter.dismiss(id)
+            }
+            return
+        }
         let plan = DisplayReconciler.plan(
             connected: connected,
             existingPanels: presenter.presentedDisplays,
@@ -129,6 +178,15 @@ public final class DockCoordinator {
     /// Every surface shows the same contents, so the list is built once and
     /// rendered everywhere — not rebuilt per display.
     public func refreshContents() {
+        guard !holds(.contents) else { return }
+        let widgets = WidgetArrangement.shown(
+            configuration.widgets, hasBattery: hasBattery(for: configuration.widgets))
+        // Before rendering, so a new tile already has something to draw. With
+        // no dock on screen there is nobody to read them for.
+        widgetMonitor.run(
+            presenter.presentedDisplays.isEmpty ? [] : widgets,
+            clockStyle: configuration.clockStyle)
+
         presenter.render(
             DockContentBuilder.elements(
                 pinned: configuration.pinnedItems,
@@ -136,6 +194,7 @@ public final class DockCoordinator {
                 recents: recentApplications(),
                 folders: pinnedFolders(),
                 minimizedWindows: applicationProvider.minimizedWindows,
+                widgets: widgets,
                 showsRunningApps: configuration.showsRunningApps,
                 showsRecentApps: configuration.showsRecentApps
             )
@@ -172,6 +231,7 @@ public final class DockCoordinator {
 
     /// Rebuilds surface chrome after an accessibility or appearance change.
     public func refreshAppearance() {
+        guard !holds(.appearance) else { return }
         presenter.refreshAppearance()
         refreshContents()
     }
@@ -210,6 +270,16 @@ public final class DockCoordinator {
 
     // MARK: - Settings
 
+    /// Applies a change and shows it, or does nothing if it changes nothing.
+    func changeConfiguration(_ change: (inout DockConfiguration) -> Void) {
+        var changed = configuration
+        change(&changed)
+        guard changed != configuration else { return }
+        configuration = changed
+        store.save(configuration)
+        refreshContents()
+    }
+
     public func setEnabled(_ enabled: Bool, for display: DisplayID) {
         configuration.setEnabled(enabled, for: display)
         store.save(configuration)
@@ -237,11 +307,60 @@ public final class DockCoordinator {
         refreshContents()
     }
 
+    public func setShowsWindowPreviews(_ shows: Bool) {
+        configuration.showsWindowPreviews = shows
+        store.save(configuration)
+        presenter.setShowsWindowPreviews(shows)
+        refreshContents()
+    }
+
+    public func setAutoHides(_ hides: Bool) {
+        configuration.autoHides = hides
+        store.save(configuration)
+        applyAutoHide()
+    }
+
+    /// The timing is Apple's rather than ours: it has no setting on macOS either,
+    /// and whoever changed it there did so to change how their Dock feels.
+    private func applyAutoHide() {
+        presenter.setAutoHide(
+            configuration.autoHides
+                ? AutoHideTiming(
+                    delay: systemDock.autoHideDelay,
+                    timeModifier: systemDock.autoHideTimeModifier)
+                : nil)
+    }
+
     public func setAvoidsSystemDockDisplay(_ avoids: Bool) {
         configuration.avoidsSystemDockDisplay = avoids
         store.save(configuration)
         // Changes which displays qualify, so this is a display-level refresh.
         refreshDisplays()
+    }
+
+    // MARK: - Widgets
+
+    /// The widgets this Mac has something to show for.
+    public var offeredWidgets: [DockWidget] {
+        WidgetArrangement.shown(DockWidget.allCases, hasBattery: widgetSystem.battery != nil)
+    }
+
+    /// Asked only when it matters: this runs on every refresh, and most docks
+    /// have no battery widget.
+    private func hasBattery(for widgets: [DockWidget]) -> Bool {
+        widgets.contains(.battery) && widgetSystem.battery != nil
+    }
+
+    public func setWidget(_ widget: DockWidget, isShown: Bool) {
+        configuration.setWidget(widget, isShown: isShown)
+        store.save(configuration)
+        refreshContents()
+    }
+
+    public func setClockStyle(_ style: ClockStyle) {
+        configuration.clockStyle = style
+        store.save(configuration)
+        refreshContents()
     }
 }
 
@@ -270,12 +389,63 @@ extension DockCoordinator: DockActionHandling {
         configuration.isPinned(application.bundleIdentifier)
     }
 
+    public func hide(_ application: ApplicationInfo) {
+        applicationProvider.hide(application)
+    }
+
+    public func revealInFinder(_ application: ApplicationInfo) {
+        applicationProvider.revealInFinder(application)
+    }
+
+    public func open(_ widget: DockWidget, on displayID: DisplayID?) {
+        switch widget.destination {
+        case .application(let application): activate(application, on: displayID)
+        case .settings(let pane): widgetSystem.openSettings(pane)
+        }
+    }
+
+    public func remove(_ widget: DockWidget) {
+        setWidget(widget, isShown: false)
+    }
+
+    public func move(_ widget: DockWidget, _ direction: WidgetMove) {
+        configuration.widgets = WidgetArrangement.moving(
+            widget, direction, in: configuration.widgets,
+            hasBattery: hasBattery(for: configuration.widgets))
+        store.save(configuration)
+        refreshContents()
+    }
+
     public func openTrash() {
         applicationProvider.openTrash()
     }
 
     public func open(_ folder: DockFolder) {
         applicationProvider.open(folderAtPath: folder.path)
+    }
+
+    public func canReadWithoutAsking(_ folder: DockFolder) -> Bool {
+        configuration.readableFolders.contains(folder.path)
+    }
+
+    public func didRead(_ folder: DockFolder, succeeded: Bool) {
+        guard succeeded != canReadWithoutAsking(folder) else { return }
+        if succeeded {
+            configuration.readableFolders.insert(folder.path)
+        } else {
+            configuration.readableFolders.remove(folder.path)
+        }
+        store.save(configuration)
+    }
+
+    public func openWindows(of application: ApplicationInfo) -> [OpenWindow] {
+        applicationProvider.openWindows(of: application)
+    }
+
+    public func raise(_ window: OpenWindow, of application: ApplicationInfo) {
+        applicationProvider.raise(window, of: application)
+        // It may have been minimised, which nothing announces.
+        refreshContents()
     }
 
     public func restore(_ window: WindowTile) {
