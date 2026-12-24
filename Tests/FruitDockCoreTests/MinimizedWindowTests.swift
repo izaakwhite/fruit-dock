@@ -95,6 +95,7 @@ struct MinimizedWindowTests {
             applicationProvider: apps,
             systemDock: FakeSystemDock(),
             applicationCatalog: FakeApplicationCatalog(),
+            fileOperations: FakeFileOperations(),
             store: FakeConfigurationStore(),
             presenter: presenter,
             widgetSystem: FakeWidgetSystem()
@@ -116,6 +117,7 @@ struct MinimizedWindowTests {
             applicationProvider: apps,
             systemDock: FakeSystemDock(),
             applicationCatalog: FakeApplicationCatalog(),
+            fileOperations: FakeFileOperations(),
             store: FakeConfigurationStore(),
             presenter: FakePresenter(),
             widgetSystem: FakeWidgetSystem()

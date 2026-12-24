@@ -41,6 +41,10 @@ final class DockPanel: NSPanel, AutoHidingDock {
         didSet { bar.actionHandler = actionHandler }
     }
 
+    weak var dragHandler: (any DockDragHandling)? {
+        didSet { bar.dragging.handler = dragHandler }
+    }
+
     var artwork: DockBarView.Artwork {
         get { bar.artwork }
         set { bar.artwork = newValue }
@@ -114,6 +118,23 @@ final class DockPanel: NSPanel, AutoHidingDock {
         bar.onOpenFolder = { [weak self] folder, tile in
             guard let self else { return }
             self.onOpenFolder(folder, tile, self.edge)
+        }
+
+        // Where a drag goes is not reported as mouse movement, so an
+        // auto-hiding dock could not otherwise tell it was still in use.
+        bar.dragging.onActiveChange = { [weak self] in self?.keepRevealed($0, for: .drag) }
+
+        // Above the icon whichever edge the dock is on, and on whichever screen
+        // it has been carried to.
+        bar.dragging.onRemovable = { [weak self] icon in
+            guard let self else { return }
+            guard let icon, let screen = NSScreen.screens.first(where: {
+                $0.frame.contains(NSPoint(x: icon.midX, y: icon.midY))
+            }) else {
+                self.hoverLabel.hide()
+                return
+            }
+            self.hoverLabel.show(text: "Remove", near: icon, edge: .bottom, on: screen)
         }
 
         // The window's shadow is cut from its contents, which just moved.

@@ -89,12 +89,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             applicationProvider: SystemApplicationProvider(accessibility: accessibility),
             systemDock: SystemDockDefaultsReader(),
             applicationCatalog: InstalledApplicationScanner(),
+            fileOperations: FileOperations(),
             store: UserDefaultsConfigurationStore(),
             presenter: presenter,
             widgetSystem: WidgetSystem()
         )
         // Weak on the presenter's side; the coordinator owns the relationship.
         presenter.actionHandler = coordinator
+        presenter.dragHandler = coordinator
 
         // Reduce Transparency and friends can be toggled while running; a dock
         // that only reads them at launch is a dock that ignores them.

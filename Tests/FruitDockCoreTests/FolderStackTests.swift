@@ -105,6 +105,7 @@ struct FolderStackTests {
                 applicationProvider: FakeApplicationProvider(),
                 systemDock: FakeSystemDock(folders: [Fixture.downloads]),
                 applicationCatalog: FakeApplicationCatalog(),
+                fileOperations: FakeFileOperations(),
                 store: store, presenter: FakePresenter(),
                 widgetSystem: FakeWidgetSystem())
         }

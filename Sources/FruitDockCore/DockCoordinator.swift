@@ -12,7 +12,8 @@
 @MainActor
 public final class DockCoordinator {
     private let displayProvider: any DisplayProviding
-    private let applicationProvider: any ApplicationProviding
+    let applicationProvider: any ApplicationProviding
+    let fileOperations: any FileOperating
     private let systemDock: any SystemDockReading
     private let applicationCatalog: any InstalledApplicationProviding
     private let store: any ConfigurationStoring
@@ -27,6 +28,7 @@ public final class DockCoordinator {
         applicationProvider: any ApplicationProviding,
         systemDock: any SystemDockReading,
         applicationCatalog: any InstalledApplicationProviding,
+        fileOperations: any FileOperating,
         store: any ConfigurationStoring,
         presenter: any DockPresenting,
         widgetSystem: any WidgetSystemProviding
@@ -35,6 +37,7 @@ public final class DockCoordinator {
         self.applicationProvider = applicationProvider
         self.systemDock = systemDock
         self.applicationCatalog = applicationCatalog
+        self.fileOperations = fileOperations
         self.store = store
         self.presenter = presenter
         self.widgetSystem = widgetSystem
@@ -101,11 +104,47 @@ public final class DockCoordinator {
         refreshDisplays()
     }
 
+    // MARK: - Holding still during a drag
+
+    private enum HeldRefresh { case displays, contents, appearance }
+    private var held: Set<HeldRefresh> = []
+    /// Counted, because dragging from one dock to the next can enter the second
+    /// before leaving the first.
+    private var activeDrags = 0
+
+    /// Notes a refresh for later if a drag is under way.
+    private func holds(_ refresh: HeldRefresh) -> Bool {
+        guard activeDrags > 0 else { return false }
+        held.insert(refresh)
+        return true
+    }
+
+    public func beginDrag() { activeDrags += 1 }
+
+    public func endDrag() {
+        guard activeDrags > 0 else { return }
+        activeDrags -= 1
+        guard activeDrags == 0, !held.isEmpty else { return }
+
+        let missed = held
+        held = []
+        if missed.contains(.appearance) { presenter.refreshAppearance() }
+        // Either way this ends by rendering the contents.
+        if missed.contains(.displays) { refreshDisplays() } else { refreshContents() }
+    }
+
     // MARK: - Displays
 
     /// Brings surfaces in line with the currently connected, enabled displays.
     public func refreshDisplays() {
         let connected = displayProvider.connectedDisplays
+        if holds(.displays) {
+            // A dock cannot wait for the drag when its display has gone.
+            for id in presenter.presentedDisplays.subtracting(connected.map(\.id)) {
+                presenter.dismiss(id)
+            }
+            return
+        }
         let plan = DisplayReconciler.plan(
             connected: connected,
             existingPanels: presenter.presentedDisplays,
@@ -139,6 +178,7 @@ public final class DockCoordinator {
     /// Every surface shows the same contents, so the list is built once and
     /// rendered everywhere — not rebuilt per display.
     public func refreshContents() {
+        guard !holds(.contents) else { return }
         let widgets = WidgetArrangement.shown(
             configuration.widgets, hasBattery: hasBattery(for: configuration.widgets))
         // Before rendering, so a new tile already has something to draw. With
@@ -191,6 +231,7 @@ public final class DockCoordinator {
 
     /// Rebuilds surface chrome after an accessibility or appearance change.
     public func refreshAppearance() {
+        guard !holds(.appearance) else { return }
         presenter.refreshAppearance()
         refreshContents()
     }
@@ -228,6 +269,16 @@ public final class DockCoordinator {
     }
 
     // MARK: - Settings
+
+    /// Applies a change and shows it, or does nothing if it changes nothing.
+    func changeConfiguration(_ change: (inout DockConfiguration) -> Void) {
+        var changed = configuration
+        change(&changed)
+        guard changed != configuration else { return }
+        configuration = changed
+        store.save(configuration)
+        refreshContents()
+    }
 
     public func setEnabled(_ enabled: Bool, for display: DisplayID) {
         configuration.setEnabled(enabled, for: display)

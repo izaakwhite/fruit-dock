@@ -87,6 +87,17 @@ final class FakeApplicationProvider: ApplicationProviding {
     func openWindows(of application: ApplicationInfo) -> [OpenWindow] { windows }
     func raise(_ window: OpenWindow, of application: ApplicationInfo) { raised.append(window) }
 
+    /// Bundle identifiers of the apps that can open whatever they are given.
+    var openers: Set<String> = []
+    private(set) var opened: [(files: [String], app: ApplicationInfo, display: DisplayID?)] = []
+
+    func canOpen(_ files: [String], with application: ApplicationInfo) -> Bool {
+        openers.contains(application.bundleIdentifier)
+    }
+    func open(_ files: [String], with application: ApplicationInfo, on displayID: DisplayID?) {
+        opened.append((files, application, displayID))
+    }
+
     func restore(_ window: WindowTile) {
         restored.append(window)
         // The real provider's window leaves the dock once restored, and the
@@ -156,6 +167,31 @@ final class FakeApplicationCatalog: InstalledApplicationProviding {
 
     func applicationExists(atPath path: String) -> Bool {
         !missingPaths.contains(path)
+    }
+}
+
+/// Records what would have happened to files, without touching any.
+@MainActor
+final class FakeFileOperations: FileOperating {
+    /// Volumes by path prefix; anything else is on the startup disk.
+    var externalPrefix = "/Volumes/"
+    private(set) var transfers: [(files: [String], folder: String, copying: Bool)] = []
+    private(set) var trashed: [[String]] = []
+
+    func location(of path: String) -> FileLocation {
+        FileLocation(path: path, volume: path.hasPrefix(externalPrefix) ? "external" : "startup")
+    }
+
+    func transfer(
+        _ files: [String], into folder: String, copying: Bool, completion: @escaping () -> Void
+    ) {
+        transfers.append((files, folder, copying))
+        completion()
+    }
+
+    func trash(_ files: [String], completion: @escaping () -> Void) {
+        trashed.append(files)
+        completion()
     }
 }
 

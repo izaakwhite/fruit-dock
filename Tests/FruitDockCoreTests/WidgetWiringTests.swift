@@ -17,7 +17,8 @@ struct WidgetWiringTests {
         store.stored = DockConfiguration(widgets: widgets)
         let coordinator = DockCoordinator(
             displayProvider: displays, applicationProvider: apps, systemDock: FakeSystemDock(),
-            applicationCatalog: FakeApplicationCatalog(), store: store, presenter: presenter,
+            applicationCatalog: FakeApplicationCatalog(), fileOperations: FakeFileOperations(),
+            store: store, presenter: presenter,
             widgetSystem: system)
         coordinator.start()
         return coordinator

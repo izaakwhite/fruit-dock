@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 import FruitDockCore
 
 /// Real `NSWorkspace`-backed implementation of `ApplicationProviding`.
@@ -181,6 +182,40 @@ final class SystemApplicationProvider: ApplicationProviding {
                 MainActor.assumeIsolated {
                     self?.placer.place(pid: pid, onto: displayID)
                 }
+            }
+        }
+    }
+
+    func canOpen(_ files: [String], with application: ApplicationInfo) -> Bool {
+        // By type rather than by file: a selection can be thousands of files,
+        // and this is asked while the pointer is moving.
+        var types = Set<UTType>()
+        for file in files {
+            let values = try? URL(fileURLWithPath: file).resourceValues(forKeys: [.contentTypeKey])
+            guard let type = values?.contentType else { return false }
+            types.insert(type)
+        }
+        let path = URL(fileURLWithPath: application.path).resolvingSymlinksInPath().path
+        return !types.isEmpty && types.allSatisfy { type in
+            NSWorkspace.shared.urlsForApplications(toOpen: type)
+                .contains { $0.resolvingSymlinksInPath().path == path }
+        }
+    }
+
+    func open(_ files: [String], with application: ApplicationInfo, on displayID: DisplayID?) {
+        let name = application.name
+        NSWorkspace.shared.open(
+            files.map { URL(fileURLWithPath: $0) },
+            withApplicationAt: URL(fileURLWithPath: application.path),
+            configuration: .init()
+        ) { [weak self] app, error in
+            if let error {
+                NSLog("fruit-dock: could not open files with \(name) — \(error)")
+                return
+            }
+            guard let displayID, let pid = app?.processIdentifier else { return }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self?.placer.place(pid: pid, onto: displayID) }
             }
         }
     }

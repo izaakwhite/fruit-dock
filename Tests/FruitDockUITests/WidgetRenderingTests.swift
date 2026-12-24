@@ -211,6 +211,7 @@ struct WidgetRenderingTests {
             applicationProvider: SystemApplicationProvider(accessibility: AccessibilityPermission()),
             systemDock: SystemDockDefaultsReader(),
             applicationCatalog: InstalledApplicationScanner(),
+            fileOperations: FileOperations(),
             store: store, presenter: PanelPresenter(), widgetSystem: WidgetSystem())
 
         func choose(_ title: String) throws {
