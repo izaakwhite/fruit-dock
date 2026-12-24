@@ -61,6 +61,41 @@ public enum SystemDockPreferences {
         return min(max(stored, tileSizeRange.lowerBound), tileSizeRange.upperBound)
     }
 
+    // MARK: - Auto-hide
+
+    public static let autoHideKey = "autohide"
+    public static let autoHideDelayKey = "autohide-delay"
+    public static let autoHideTimeModifierKey = "autohide-time-modifier"
+
+    /// What the Dock uses when `autohide-delay` is unset, in seconds.
+    ///
+    /// Apple documents neither key. These two values are the fallbacks compiled
+    /// into the Dock of macOS 26.5, which were read there, so they are certain
+    /// for that version and likely for its neighbours. The figures usually
+    /// quoted, 0.2 and 0.5, are not what it does.
+    public static let defaultAutoHideDelay: Double = 0.15
+
+    /// What it uses for `autohide-time-modifier`: a multiplier on the length of
+    /// the slide, not a duration.
+    public static let defaultAutoHideTimeModifier: Double = 1
+
+    /// Longer than anyone waits on purpose. A delay of 1000 is a common way to
+    /// be rid of Apple's Dock altogether, and the people who set it are the ones
+    /// most likely to want this one, which would then never appear.
+    static let plausibleAutoHideRange: ClosedRange<Double> = 0...5
+
+    public static func autoHideDelay(_ stored: Double?) -> Double {
+        plausible(stored) ?? defaultAutoHideDelay
+    }
+
+    public static func autoHideTimeModifier(_ stored: Double?) -> Double {
+        plausible(stored) ?? defaultAutoHideTimeModifier
+    }
+
+    private static func plausible(_ stored: Double?) -> Double? {
+        stored.flatMap { plausibleAutoHideRange.contains($0) ? $0 : nil }
+    }
+
     // MARK: - Tiles
 
     /// Applications named by an array of Dock tiles, in Dock order.

@@ -64,6 +64,8 @@ public final class DockCoordinator {
                 seeded.largeIconSize = SystemDockPreferences.tileSize(largeSize)
             }
 
+            seeded.autoHides = systemDock.autoHides
+
             // Pinned apps are seeded too, not just the preferences. An empty
             // dock on first launch shows nothing but whatever happens to be
             // running, so every icon is an app the user could already reach and
@@ -83,6 +85,7 @@ public final class DockCoordinator {
 
     public func start() {
         presenter.setShowsWindowPreviews(configuration.showsWindowPreviews)
+        applyAutoHide()
         displayProvider.onDisplayChange { [weak self] in
             self?.refreshDisplays()
         }
@@ -243,6 +246,23 @@ public final class DockCoordinator {
         store.save(configuration)
         presenter.setShowsWindowPreviews(shows)
         refreshContents()
+    }
+
+    public func setAutoHides(_ hides: Bool) {
+        configuration.autoHides = hides
+        store.save(configuration)
+        applyAutoHide()
+    }
+
+    /// The timing is Apple's rather than ours: it has no setting on macOS either,
+    /// and whoever changed it there did so to change how their Dock feels.
+    private func applyAutoHide() {
+        presenter.setAutoHide(
+            configuration.autoHides
+                ? AutoHideTiming(
+                    delay: systemDock.autoHideDelay,
+                    timeModifier: systemDock.autoHideTimeModifier)
+                : nil)
     }
 
     public func setAvoidsSystemDockDisplay(_ avoids: Bool) {

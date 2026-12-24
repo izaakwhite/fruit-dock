@@ -167,6 +167,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
         addToggle(
             to: menu,
+            title: "Automatically Hide Dock",
+            isOn: coordinator.configuration.autoHides,
+            action: #selector(toggleAutoHides(_:))
+        )
+        addToggle(
+            to: menu,
             title: "Show Running Apps",
             isOn: coordinator.configuration.showsRunningApps,
             action: #selector(toggleShowsRunningApps(_:))
@@ -343,6 +349,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func selectEdge(_ sender: NSMenuItem) {
         guard let edge = sender.representedObject as? DockEdge else { return }
         coordinator.setEdge(edge)
+    }
+
+    @objc private func toggleAutoHides(_ sender: NSMenuItem) {
+        coordinator.setAutoHides(sender.state == .off)
     }
 
     @objc private func toggleShowsRunningApps(_ sender: NSMenuItem) {

@@ -6,7 +6,7 @@ import FruitDockCore
 /// Non-activating on purpose: clicking the dock must not steal focus from the
 /// app the user is working in, which a normal window would.
 @MainActor
-final class DockPanel: NSPanel {
+final class DockPanel: NSPanel, AutoHidingDock {
     let displayID: DisplayID
     private let edge: DockEdge
     private let bar: DockBarView
@@ -26,6 +26,15 @@ final class DockPanel: NSPanel {
     private var headroom: (along: CGFloat, across: CGFloat) = (0, 0)
     private var background: NSView?
     private let hoverLabel = HoverLabelPanel()
+
+    private let slider: SlidingContentView
+    private var autoHides = false
+    private var holds: Set<DockRevealHold> = []
+    var onRevealHoldsChange: () -> Void = {}
+    /// Read once per layout: asking for every screen on every movement of the
+    /// mouse is not free.
+    private var surroundings: (display: ScreenRect, neighbours: [ScreenRect])?
+    private var restingFrame: NSRect = .zero
 
     /// Forwarded to the bar so clicks reach the coordinator.
     weak var actionHandler: (any DockActionHandling)? {
@@ -51,6 +60,7 @@ final class DockPanel: NSPanel {
         self.largeIconSize = configuration.largeIconSize
         self.iconSize = DockSizing.iconSize(base: configuration.iconSize)
         self.bar = DockBarView(edge: configuration.edge, iconSize: iconSize)
+        self.slider = SlidingContentView(edge: configuration.edge)
         bar.displayID = display.id
 
         super.init(
@@ -71,12 +81,20 @@ final class DockPanel: NSPanel {
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
 
-        contentView = makeContentView()
+        contentView = slider
+        slider.content = makeContentView()
+        slider.onSlide = { [weak self] in self?.invalidateShadow() }
+        // A window taken off screen may never hear that the pointer left it. A
+        // tile left thinking it was hovered would hold the dock open next time.
+        slider.onGone = { [weak self] in self?.bar.endHover() }
 
         // The bar reports hover in window coordinates; only the panel knows
         // which window and screen those belong to.
         bar.onHover = { [weak self] hovered in
             guard let self else { return }
+            // Tiles pass under a still pointer while the dock is leaving.
+            let hovered = self.slider.isRevealed ? hovered : nil
+            self.keepRevealed(hovered != nil, for: .label)
             guard let (name, rectInWindow) = hovered, let screen = self.screen else {
                 self.hoverLabel.hide()
                 return
@@ -249,7 +267,7 @@ final class DockPanel: NSPanel {
 
     /// Rebuilds the background after an accessibility setting changes.
     func refreshAppearance() {
-        contentView = makeContentView()
+        slider.content = makeContentView()
         // The label is a separate window with its own background; it must be
         // rebuilt too, or it keeps rendering translucent after Reduce
         // Transparency is turned on until the next hover recreates it.
@@ -343,6 +361,48 @@ final class DockPanel: NSPanel {
             || configuration.largeIconSize != largeIconSize
     }
 
+    // MARK: - Auto-hide
+
+    var isHeldRevealed: Bool { !holds.isEmpty }
+
+    func keepRevealed(_ keeps: Bool, for hold: DockRevealHold) {
+        let changed = keeps ? holds.insert(hold).inserted : holds.remove(hold) != nil
+        if changed { onRevealHoldsChange() }
+    }
+
+    func setAutoHides(_ hides: Bool) {
+        guard hides != autoHides else { return }
+        autoHides = hides
+        // Or leaving the dock is noticed only once the pointer reaches another
+        // app's window.
+        acceptsMouseMovedEvents = hides
+        // Not animated: the window changes shape around a dock that stays put.
+        resizeAndReposition(elements: nil, animated: false)
+    }
+
+    func setRevealed(_ revealed: Bool, duration: TimeInterval) {
+        slider.setRevealed(revealed, duration: duration)
+    }
+
+    var autoHideGeometry: AutoHideGeometry {
+        let area = surroundings ?? (ScreenRect(restingFrame), [])
+        return AutoHideGeometry(
+            display: area.display, neighbours: area.neighbours, edge: edge,
+            dock: ScreenRect(shownFrame))
+    }
+
+    /// The dock as drawn, wherever it has slid to: the background, which widens
+    /// under magnification, and the height a tile under the pointer grows to.
+    private var shownFrame: NSRect {
+        let background = bar.backgroundGuide.frame
+        guard slider.isRevealed, !background.isEmpty else { return restingFrame }
+
+        let resting = slider.restingContentFrame.origin
+        return Self.expand(
+            background.offsetBy(dx: frame.minX + resting.x, dy: frame.minY + resting.y),
+            by: (along: 0, across: iconSize * (bar.maximumMagnification - 1)), edge: edge)
+    }
+
     // MARK: - Geometry
 
     /// Sizes the panel to its contents, then pins it to the configured edge.
@@ -350,7 +410,7 @@ final class DockPanel: NSPanel {
     /// Size and position are computed together on purpose: the position
     /// depends on the size, so resizing without repositioning leaves the panel
     /// misaligned against its edge.
-    private func resizeAndReposition(elements: [DockElement]?) {
+    private func resizeAndReposition(elements: [DockElement]?, animated: Bool = true) {
         guard let screen = SystemDisplayProvider.screen(for: displayID) else { return }
 
         if let elements {
@@ -378,12 +438,24 @@ final class DockPanel: NSPanel {
             )
         }
 
-        let resting = Self.frame(for: restingSize, edge: edge, on: screen)
-        let target = Self.expand(resting, by: headroom, edge: edge)
+        let resting = Self.frame(
+            for: restingSize, edge: edge, on: screen, autoHides: autoHides)
+        var target = Self.expand(resting, by: headroom, edge: edge)
+        restingFrame = resting
+        surroundings = (
+            ScreenRect(screen.frame),
+            NSScreen.screens.filter { $0 != screen }.map { ScreenRect($0.frame) })
+        if autoHides {
+            target = NSRect(DockLayout.outset(
+                ScreenRect(target), by: Double(Self.margin), towards: edge))
+        }
+        slider.edgeInset = autoHides ? Self.margin : 0
+        slider.travel = (edge.isVertical ? resting.width : resting.height) + slider.edgeInset
 
         // Only animate a move once the panel is actually visible; animating
         // from the zero rect at construction produces a slide from the corner.
-        let shouldAnimate = alphaValue > 0
+        let shouldAnimate = animated && alphaValue > 0
+            && isVisible
             && !frame.equalTo(.zero)
             && SystemAppearance.transitionDuration > 0
 
@@ -408,7 +480,9 @@ final class DockPanel: NSPanel {
     /// bottom edge and `maxY` the top. Each screen has its own offset within
     /// that global space, which is why every edge is expressed relative to
     /// `area` and never to zero.
-    static func frame(for size: NSSize, edge: DockEdge, on screen: NSScreen) -> NSRect {
+    static func frame(
+        for size: NSSize, edge: DockEdge, on screen: NSScreen, autoHides: Bool = false
+    ) -> NSRect {
         // The arithmetic itself lives in `DockLayout`, where it is tested
         // against literal coordinates — including displays whose origin is
         // negative or stacked above the primary, which no single-monitor test
@@ -419,7 +493,11 @@ final class DockPanel: NSPanel {
                 edge: edge,
                 // `visibleFrame`, so the dock clears the menu bar and Apple's
                 // Dock rather than hiding underneath them.
-                in: ScreenRect(screen.visibleFrame),
+                in: autoHides
+                    ? DockLayout.autoHideArea(
+                        frame: ScreenRect(screen.frame),
+                        visibleFrame: ScreenRect(screen.visibleFrame), edge: edge)
+                    : ScreenRect(screen.visibleFrame),
                 margin: margin
             )
         )

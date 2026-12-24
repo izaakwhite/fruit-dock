@@ -103,6 +103,13 @@ public protocol SystemDockReading: AnyObject {
     /// default. Raw and unvalidated, as with the tiles: interpreting it is the
     /// domain's job, so the clamping can be tested from literal values.
     var tileSize: Double? { get }
+
+    /// Whether Apple's Dock hides itself.
+    var autoHides: Bool { get }
+
+    /// Raw `autohide-delay` and `autohide-time-modifier`, nil when unset.
+    var autoHideDelay: Double? { get }
+    var autoHideTimeModifier: Double? { get }
 }
 
 /// Supplies the applications installed on this Mac.
@@ -159,6 +166,10 @@ public protocol DockPresenting: AnyObject {
 
     /// Whether minimised windows are drawn as pictures rather than as icons.
     func setShowsWindowPreviews(_ shows: Bool)
+
+    /// Hides docks until the pointer reaches their edge, or stops doing so when
+    /// nil. Applies to surfaces already presented and to any presented later.
+    func setAutoHide(_ timing: AutoHideTiming?)
 
     /// Rebuilds surface chrome after a system appearance change.
     func refreshAppearance()

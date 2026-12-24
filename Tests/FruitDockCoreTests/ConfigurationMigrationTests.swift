@@ -131,6 +131,15 @@ struct ConfigurationMigrationTests {
         #expect(config.pinnedItems.map(\.bundleIdentifier) == ["a", "b"])
     }
 
+    @Test("Settings saved before auto-hide existed leave the dock on show")
+    func autoHideDefaultsOff() throws {
+        #expect(try !decode(#"{"iconSize": 64}"#).autoHides)
+        #expect(try !decode(#"{"autoHides": "yes"}"#).autoHides)
+
+        let saved = try JSONEncoder().encode(DockConfiguration(autoHides: true))
+        #expect(try JSONDecoder().decode(DockConfiguration.self, from: saved).autoHides)
+    }
+
     @Test("Settings saved before previews existed leave them off")
     func previewsDefaultOff() throws {
         #expect(try !decode(#"{"iconSize": 64}"#).showsWindowPreviews)

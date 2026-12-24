@@ -67,6 +67,12 @@ public struct DockConfiguration: Codable, Equatable, Sendable {
     /// everything on screen, and nobody should be asked for that by surprise.
     public var showsWindowPreviews: Bool
 
+    /// Whether the dock leaves the screen until the pointer reaches its edge.
+    ///
+    /// Off by default as on macOS, and seeded from Apple's `autohide` on first
+    /// launch only: a dock that vanishes after an upgrade looks like a crash.
+    public var autoHides: Bool
+
     public init(
         schemaVersion: Int = DockConfiguration.currentSchemaVersion,
         disabledDisplays: Set<DisplayID> = [],
@@ -78,7 +84,8 @@ public struct DockConfiguration: Codable, Equatable, Sendable {
         showsRunningApps: Bool = true,
         showsRecentApps: Bool = false,
         avoidsSystemDockDisplay: Bool = true,
-        showsWindowPreviews: Bool = false
+        showsWindowPreviews: Bool = false,
+        autoHides: Bool = false
     ) {
         self.schemaVersion = schemaVersion
         self.disabledDisplays = disabledDisplays
@@ -91,6 +98,7 @@ public struct DockConfiguration: Codable, Equatable, Sendable {
         self.showsRecentApps = showsRecentApps
         self.avoidsSystemDockDisplay = avoidsSystemDockDisplay
         self.showsWindowPreviews = showsWindowPreviews
+        self.autoHides = autoHides
     }
 
     /// Sane fallback when nothing has been persisted, or when persisted data
@@ -157,6 +165,7 @@ public struct DockConfiguration: Codable, Equatable, Sendable {
         avoidsSystemDockDisplay = value(
             .avoidsSystemDockDisplay, or: fallback.avoidsSystemDockDisplay)
         showsWindowPreviews = value(.showsWindowPreviews, or: fallback.showsWindowPreviews)
+        autoHides = value(.autoHides, or: fallback.autoHides)
     }
 }
 
