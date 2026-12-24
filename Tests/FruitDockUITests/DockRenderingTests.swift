@@ -19,7 +19,13 @@ struct DockRenderingTests {
         func togglePin(_ application: ApplicationInfo) {}
         func isPinned(_ application: ApplicationInfo) -> Bool { true }
         func openTrash() {}
-        func open(_ folder: DockFolder) {}
+        var openedInFinder: [String] = []
+        var readable: Set<String> = []
+        func open(_ folder: DockFolder) { openedInFinder.append(folder.path) }
+        func canReadWithoutAsking(_ folder: DockFolder) -> Bool { readable.contains(folder.path) }
+        func didRead(_ folder: DockFolder, succeeded: Bool) {
+            if succeeded { readable.insert(folder.path) } else { readable.remove(folder.path) }
+        }
         func restore(_ window: WindowTile) {}
         func openWindows(of application: ApplicationInfo) -> [OpenWindow] { [] }
         func raise(_ window: OpenWindow, of application: ApplicationInfo) {}

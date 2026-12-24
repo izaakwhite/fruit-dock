@@ -67,6 +67,13 @@ public struct DockConfiguration: Codable, Equatable, Sendable {
     /// everything on screen, and nobody should be asked for that by surprise.
     public var showsWindowPreviews: Bool
 
+    /// Pinned folders macOS has already let us read, by path.
+    ///
+    /// Reading Downloads, Desktop or Documents makes macOS ask the user, so a
+    /// folder is only read once they click it. Remembering that it worked is
+    /// what lets a later launch draw the item on top of the pile.
+    public var readableFolders: Set<String>
+
     public init(
         schemaVersion: Int = DockConfiguration.currentSchemaVersion,
         disabledDisplays: Set<DisplayID> = [],
@@ -78,7 +85,8 @@ public struct DockConfiguration: Codable, Equatable, Sendable {
         showsRunningApps: Bool = true,
         showsRecentApps: Bool = false,
         avoidsSystemDockDisplay: Bool = true,
-        showsWindowPreviews: Bool = false
+        showsWindowPreviews: Bool = false,
+        readableFolders: Set<String> = []
     ) {
         self.schemaVersion = schemaVersion
         self.disabledDisplays = disabledDisplays
@@ -91,6 +99,7 @@ public struct DockConfiguration: Codable, Equatable, Sendable {
         self.showsRecentApps = showsRecentApps
         self.avoidsSystemDockDisplay = avoidsSystemDockDisplay
         self.showsWindowPreviews = showsWindowPreviews
+        self.readableFolders = readableFolders
     }
 
     /// Sane fallback when nothing has been persisted, or when persisted data
@@ -157,6 +166,7 @@ public struct DockConfiguration: Codable, Equatable, Sendable {
         avoidsSystemDockDisplay = value(
             .avoidsSystemDockDisplay, or: fallback.avoidsSystemDockDisplay)
         showsWindowPreviews = value(.showsWindowPreviews, or: fallback.showsWindowPreviews)
+        readableFolders = value(.readableFolders, or: fallback.readableFolders)
     }
 }
 

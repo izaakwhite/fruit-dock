@@ -7,7 +7,9 @@ import FruitDockCore
 /// what lets `DockCoordinator` be tested without opening windows.
 @MainActor
 final class PanelPresenter: DockPresenting {
-    weak var actionHandler: (any DockActionHandling)?
+    weak var actionHandler: (any DockActionHandling)? {
+        didSet { stacks.actionHandler = actionHandler }
+    }
 
     private var panels: [DisplayID: DockPanel] = [:]
     private var lastElements: [DockElement] = []
@@ -20,9 +22,12 @@ final class PanelPresenter: DockPresenting {
 
     private let previews = WindowPreviews()
     private let badges = DockBadges()
+    private let stacks: FolderStacks
     private var dayObserver: NSObjectProtocol?
 
-    init() {
+    init(stacks: FolderStacks = FolderStacks()) {
+        self.stacks = stacks
+        stacks.onChange = { [weak self] in self?.refreshArtwork() }
         previews.onChange = { [weak self] in self?.refreshArtwork() }
         badges.onChange = { [weak self] in self?.refreshArtwork() }
         dayObserver = NotificationCenter.default.addObserver(
@@ -57,7 +62,9 @@ final class PanelPresenter: DockPresenting {
         panel.actionHandler = actionHandler
         panel.artwork = DockBarView.Artwork(
             preview: { [previews] in previews.image(for: $0) },
-            badge: { [badges] in badges.labels[$0.path] })
+            badge: { [badges] in badges.labels[$0.path] },
+            folder: { [stacks] in stacks.topImage(of: $0) })
+        panel.onOpenFolder = { [stacks] in stacks.toggle($0, from: $1, edge: $2) }
         panels[display.id] = panel
 
         // A surface created mid-session has missed the last render.
@@ -68,12 +75,14 @@ final class PanelPresenter: DockPresenting {
     }
 
     func dismiss(_ displayID: DisplayID) {
+        stacks.close()
         // Detached from the dictionary before fading, so a surface mid-fade is
         // never mistaken for a live one if displays change again during it.
         panels.removeValue(forKey: displayID)?.fadeOutAndClose()
     }
 
     func dismissAll() {
+        stacks.close()
         for panel in panels.values { panel.fadeOutAndClose() }
         panels.removeAll()
     }
@@ -107,6 +116,7 @@ final class PanelPresenter: DockPresenting {
         badges.setActive(!panels.isEmpty)
         // Pointless with nowhere to draw them.
         previews.update(for: panels.isEmpty ? [] : elements)
+        stacks.update(for: panels.isEmpty ? [] : elements)
         for panel in panels.values {
             panel.update(elements: elements)
             // Panels are created transparent so they never flash at the wrong

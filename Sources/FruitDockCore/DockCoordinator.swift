@@ -294,6 +294,20 @@ extension DockCoordinator: DockActionHandling {
         applicationProvider.open(folderAtPath: folder.path)
     }
 
+    public func canReadWithoutAsking(_ folder: DockFolder) -> Bool {
+        configuration.readableFolders.contains(folder.path)
+    }
+
+    public func didRead(_ folder: DockFolder, succeeded: Bool) {
+        guard succeeded != canReadWithoutAsking(folder) else { return }
+        if succeeded {
+            configuration.readableFolders.insert(folder.path)
+        } else {
+            configuration.readableFolders.remove(folder.path)
+        }
+        store.save(configuration)
+    }
+
     public func openWindows(of application: ApplicationInfo) -> [OpenWindow] {
         applicationProvider.openWindows(of: application)
     }

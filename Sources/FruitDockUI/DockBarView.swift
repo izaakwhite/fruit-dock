@@ -33,8 +33,13 @@ final class DockBarView: NSView {
     struct Artwork {
         var preview: @MainActor (WindowTile) -> NSImage? = { _ in nil }
         var badge: @MainActor (ApplicationInfo) -> String? = { _ in nil }
+        /// The item on top of a folder, or nil to draw the folder.
+        var folder: @MainActor (DockFolder) -> NSImage? = { _ in nil }
     }
     var artwork = Artwork()
+
+    /// Opens a folder beside the tile that was clicked.
+    var onOpenFolder: (DockFolder, NSView) -> Void = { _, _ in }
 
     private var elements: [DockElement] = []
     private let stack = NSStackView()
@@ -376,7 +381,9 @@ final class DockBarView: NSView {
                 if entry.id == Self.calendarBundleIdentifier {
                     tile.setIcon(Self.icon(for: entry.application), label: tile.label)
                 }
-            case .folder, .separator, .trash:
+            case .folder(let folder):
+                tile.setIcon(icon(for: folder), label: folder.name)
+            case .separator, .trash:
                 break
             }
         }
@@ -432,17 +439,16 @@ final class DockBarView: NSView {
             view = trash
 
         case .folder(let folder):
-            // `displayas` decides whether the tile shows the folder or the item
-            // on top of the pile. Only the folder is drawn for now — the pile's
-            // top item needs the folder's contents, which needs the popover
-            // that opening a stack has yet to grow.
             let icon = IconView(
-                icon: NSWorkspace.shared.icon(forFile: folder.path),
+                icon: self.icon(for: folder),
                 label: folder.name,
                 isRunning: false,
                 edge: edge
             )
-            icon.onActivate = { [weak self] in self?.actionHandler?.open(folder) }
+            icon.onActivate = { [weak self, weak icon] in
+                if let icon { self?.onOpenFolder(folder, icon) }
+            }
+            icon.onOpen = { [weak self] in self?.actionHandler?.open(folder) }
             attachHoverReporting(to: icon)
             view = icon
 
@@ -587,6 +593,10 @@ final class DockBarView: NSView {
     private static let dockResources =
         "/System/Library/CoreServices/Dock.app/Contents/Resources"
 
+    private func icon(for folder: DockFolder) -> NSImage {
+        artwork.folder(folder) ?? NSWorkspace.shared.icon(forFile: folder.path)
+    }
+
     /// The window's picture when the user has asked for them and one could be
     /// taken, and otherwise the dimmed icon.
     private func icon(for window: WindowTile) -> NSImage {
@@ -643,6 +653,8 @@ private final class IconView: NSView {
     private(set) var label: String
 
     var onActivate: (() -> Void)?
+    /// The menu's "Open", where that is not the same as a click.
+    var onOpen: (() -> Void)?
     var onQuit: (() -> Void)?
     var onHide: (() -> Void)?
     var onReveal: (() -> Void)?
@@ -895,7 +907,7 @@ private final class IconView: NSView {
     @objc private func raiseWindow(_ sender: NSMenuItem) {
         (sender.representedObject as? OpenWindow).map { onRaise?($0) }
     }
-    @objc private func open() { onActivate?() }
+    @objc private func open() { (onOpen ?? onActivate)?() }
     @objc private func reveal() { onReveal?() }
     @objc private func hideApp() { onHide?() }
     @objc private func quitApp() { onQuit?() }
