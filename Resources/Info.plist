@@ -40,5 +40,14 @@
 	<true/>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+
+	<!-- Shown when macOS asks, which it does the first time one of these is
+	     opened from the dock. -->
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Shows what is in this folder when you click it in the dock.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Shows what is in this folder when you click it in the dock.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Shows what is in this folder when you click it in the dock.</string>
 </dict>
 </plist>

@@ -350,15 +350,27 @@ The goal is now a dock indistinguishable from Apple's. Size, gaps, corner radius
 
 | Apple's Dock | fruit-dock | What it needs |
 |---|---|---|
-| A stack tile shows its top item, and opens as a fan, grid or list | The folder's icon, opening in Finder | Reading the folder, which prompts for access to Downloads |
-| Drag to reorder, add or remove; files can be dropped on icons | None | Drag and drop throughout |
-| Auto-hide | None | FR-2.3 |
+| A stack can be browsed with the arrow keys, dragged out of, and entered in place from the grid; its tile is a small pile | None of these; the tile shows the top item alone | Keyboard selection, drag sources, navigation in the grid |
+| Folders can be dragged in and rearranged; a disk dropped on the Trash is ejected; hovering a file over a folder opens it | None of these | Folders of our own rather than mirrored ones; `NSWorkspace.unmountAndEjectDevice`; spring-loading |
+| The wallpaper is blurred slightly less behind the Dock | Clear glass blurs more | No public control found |
 | Menus offer Open at Login and Show All Windows | Neither | No public API for either |
 | A minimised window's picture updates | Taken once, when it is minimised | Repeated capture; probably not worth its cost |
 
 **Added 2026-12-24, not yet seen running:** unread badges, read from the Dock's own Accessibility tree every three seconds while a dock is on screen (a second deliberate poll, after T10); the launch bounce, whose height and speed are by eye; Calendar's date; and window lists in menus. Previews of minimised windows are opt-in behind Screen Recording. Their capture was run against a real minimised window, but not from the signed app, whose own permission is still to be granted.
 
+**Folder stacks, drag and drop, auto-hide and measured glass, 2026-12-24.** The assembled dock was photographed in its own window over a gradient: the glass, widgets, an open fan and the slide were seen there, and it used 3ms of CPU over five idle seconds, not counting WindowServer. **Not** tried with a real mouse: any drag, the pointer bringing back a hidden dock, clicking outside a stack to close it, or the Downloads permission prompt.
+
+- The glass matches Apple's within a few levels in 255 on average, in dark mode over one wallpaper. Light mode is by eye and needs a reference screenshot.
+- By eye: the fan's curve and spacing, automatic's ten-item limit, how far "Remove" takes, the slide's length and the wait before hiding.
+- A folder is read only once clicked, and `readableFolders` remembers that it worked. If macOS forgets the permission, as after a change of signature, a remembered folder can prompt at launch.
+- Escape during a drag is told apart from a release by the mouse button still being down.
+
 The timing of the label and of magnification arriving and leaving has not been measured (issue #3).
+
+### 🟡 T16 — Both docks appear when Apple's also auto-hides
+**Added 2026-12-24**
+
+A hidden Dock reserves no space, so its display reads as free, and both docks answer the same edge with Apple's on top. Likeliest for someone whose auto-hide was seeded from Apple's. Options: skip the display Apple's Dock would use, or default to another edge there.
 
 ### 🟢 T6 — Config schema versioning
 **Phase:** 4
@@ -376,15 +388,15 @@ Use `String(localized:)` from the first UI commit even though only English ships
 
 Requested 2026-08-12, after seeing Docky's. Tiered by what each one costs the user, because that is the axis that matters here rather than difficulty.
 
-**Tier 1 — free. Shipping.** Clock, Battery, Memory. No permission, no network, no private API. `DockWidget` in the domain, tiles rendered like any other element.
+**Tier 1 — free. Built 2026-12-24.** Clock (analogue or digital), Battery, CPU, Memory and Storage. No permission, no network, no private API. Off by default, so a dock nobody has customised is still a copy of Apple's; switched on from the Widgets menu, and reordered or removed from each tile's own menu.
 
-**Tier 2 — costs a permission prompt.** Calendar and Reminders need EventKit consent. Worth having, but the app currently asks for exactly **one** permission and the README sells that. Each of these must be opt-in — added only when the user turns the widget on, never at launch — and the widget must degrade to a "grant access" tile rather than an empty one when consent is refused. See `AccessibilityPromptPolicy` for the never-nag rule already established.
+**Tier 2 — costs a permission prompt.** Calendar and Reminders need EventKit consent. Worth having, but the app asks for as little as it can and the README sells that. Each of these must be opt-in — added only when the user turns the widget on, never at launch — and the widget must degrade to a "grant access" tile rather than an empty one when consent is refused. See `AccessibilityPromptPolicy` for the never-nag rule already established.
 
 **Tier 3 — costs network access.** Weather needs the network and a location. This app makes no network requests at all today, which is a claim in the README worth keeping deliberate rather than losing by accident. Needs a provider decision, an API key story, and an offline state.
 
 **Tier 4 — declined.** Now Playing is only reachable through private MediaRemote SPI. See **B8**: Docky takes that route and pays for it with breakage across macOS releases. Not worth it for a decorative tile. Revisit only if Apple publishes an API.
 
-Cross-cutting, and the reason widgets are not free even at Tier 1: they are the **only** thing in this app that must poll. Nothing posts a notification when a minute passes. `DockWidget.refreshInterval` keeps each one as slow as it can afford — a clock without seconds needs one update per second, battery needs thirty — and NFR-1's idle-CPU budget is the constraint to measure against, not to assume.
+Cross-cutting: `WidgetSchedule` decides when each is read — the clock on the minute, CPU and memory every five seconds, storage every five minutes, the battery only on its own notification. Nothing runs without both a widget and a dock on screen. Idle CPU of the signed app with widgets on (NFR-1) is still to be measured.
 
 ---
 
