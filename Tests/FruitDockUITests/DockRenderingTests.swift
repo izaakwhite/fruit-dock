@@ -243,6 +243,32 @@ struct DockRenderingTests {
         }
     }
 
+    @Test("Reduce Transparency leaves no material of any kind — T8", arguments: [true, false])
+    func reducedTransparencyIsSolid(rounded: Bool) {
+        let shape = rounded
+            ? SurfaceShape.rounded(20)
+            : .path(CGPath(rect: CGRect(x: 0, y: 0, width: 80, height: 30), transform: nil))
+        func layers(_ reduced: Bool) -> [NSView] {
+            GlassSurface(style: .bubble, shape: shape, reducesTransparency: reduced).subviews
+        }
+
+        #expect(layers(true).allSatisfy { $0 is SurfaceView })
+        #expect(layers(false).contains { !($0 is SurfaceView) })
+    }
+
+    @Test("Glass is rounded again in place when the icons change size")
+    func glassFollowsRadius() throws {
+        guard #available(macOS 26, *) else { return }
+        let surface = GlassSurface(
+            style: .dock, shape: .rounded(20), reducesTransparency: false)
+        let glass = try #require(surface.subviews.first as? NSGlassEffectView)
+        #expect(glass.cornerRadius == 20)
+
+        surface.shape = .rounded(12)
+        #expect(surface.subviews.first === glass)
+        #expect(glass.cornerRadius == 12)
+    }
+
     @Test("VoiceOver sees each icon as a labelled button it can press")
     func iconsAreAccessible() throws {
         let dock = dock(.bottom)

@@ -29,7 +29,6 @@ final class HoverLabelPanel: NSPanel {
         level = .popUpMenu
         isOpaque = false
         backgroundColor = .clear
-        hasShadow = true
         collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
@@ -43,8 +42,9 @@ final class HoverLabelPanel: NSPanel {
         alphaValue = 0
     }
 
-    /// Rebuilds the background, which depends on Reduce Transparency.
+    /// Rebuilds the background, which depends on the accessibility settings.
     func refreshAppearance() {
+        hasShadow = GlassSurface.wantsWindowShadow
         bubble = HoverBubbleView()
         label.removeFromSuperview()
         bubble.addSubview(label)
@@ -117,28 +117,20 @@ final class HoverLabelPanel: NSPanel {
 }
 
 /// The label's rounded bubble, with a pointer towards the icon it names.
-///
-/// Not glass, unlike the dock: `NSGlassEffectView` only draws rounded
-/// rectangles, and the pointer is what makes this read as Apple's label.
 @MainActor
 final class HoverBubbleView: NSView {
     static let pointerLength: CGFloat = 6
-    private static let pointerWidth: CGFloat = 14
+    private static let pointerWidth: CGFloat = 16
     private static let cornerRadius: CGFloat = 10
 
-    private let material: NSVisualEffectView?
+    private let surface = GlassSurface(
+        style: .bubble, shape: .path(CGPath(rect: .zero, transform: nil)))
     private var edge: DockEdge = .bottom
-    private var tip: CGFloat = 0
 
     init() {
-        material = SystemAppearance.reducesTransparency ? nil : NSVisualEffectView()
         super.init(frame: .zero)
-        guard let material else { return }
-        material.material = .toolTip
-        material.blendingMode = .behindWindow
-        material.state = .active
-        material.autoresizingMask = [.width, .height]
-        addSubview(material)
+        surface.autoresizingMask = [.width, .height]
+        addSubview(surface)
     }
 
     @available(*, unavailable)
@@ -161,57 +153,47 @@ final class HoverBubbleView: NSView {
         let along = edge.isVertical ? bounds.height : bounds.width
         // Clear of the rounded corners, where it would float free of the bubble.
         let inset = min(Self.cornerRadius + Self.pointerWidth / 2, along / 2)
-        self.tip = min(max(tip, inset), along - inset)
-
-        needsDisplay = true
-        guard let material else { return }
-        material.frame = bounds
-        let paths = shape
-        material.maskImage = NSImage(size: bounds.size, flipped: false) { _ in
-            NSColor.black.setFill()
-            paths.forEach { $0.fill() }
-            return true
-        }
+        surface.frame = bounds
+        surface.shape = .path(outline(tip: min(max(tip, inset), along - inset)))
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        guard material == nil else { return }
-        NSColor.windowBackgroundColor.setFill()
-        shape.forEach { $0.fill() }
-    }
-
-    /// Two paths filled in turn: as one, their overlap could cancel out.
-    private var shape: [NSBezierPath] {
+    /// The bubble and its pointer as one outline, since glass lights the edge
+    /// of each shape it is given and would show the seam between two.
+    private func outline(tip: CGFloat) -> CGPath {
         let body = body
-        let half = Self.pointerWidth / 2
-        let points: [NSPoint] = switch edge {
-        case .bottom: [
-            NSPoint(x: tip - half, y: body.minY), NSPoint(x: tip, y: 0),
-            NSPoint(x: tip + half, y: body.minY),
-        ]
-        case .top: [
-            NSPoint(x: tip - half, y: body.maxY), NSPoint(x: tip, y: bounds.maxY),
-            NSPoint(x: tip + half, y: body.maxY),
-        ]
-        case .left: [
-            NSPoint(x: body.minX, y: tip - half), NSPoint(x: 0, y: tip),
-            NSPoint(x: body.minX, y: tip + half),
-        ]
-        case .right: [
-            NSPoint(x: body.maxX, y: tip - half), NSPoint(x: bounds.maxX, y: tip),
-            NSPoint(x: body.maxX, y: tip + half),
-        ]
-        }
-        let pointer = NSBezierPath()
-        pointer.move(to: points[0])
-        pointer.line(to: points[1])
-        pointer.line(to: points[2])
-        pointer.close()
+        let bubble = CGPath(
+            roundedRect: body, cornerWidth: min(Self.cornerRadius, body.width / 2),
+            cornerHeight: min(Self.cornerRadius, body.height / 2), transform: nil)
 
-        return [
-            NSBezierPath(
-                roundedRect: body, xRadius: Self.cornerRadius, yRadius: Self.cornerRadius),
-            pointer,
-        ]
+        // Drawn pointing down from the origin, then turned to face the dock.
+        // Narrower on a short side, which is nearly all corner: a full-width
+        // pointer would overhang the curve and leave a spike at each end.
+        let half = edge.isVertical ? 5 : Self.pointerWidth / 2
+        let length = Self.pointerLength
+        let pointer = CGMutablePath()
+        // Starts inside the bubble so that the two overlap when joined.
+        pointer.move(to: CGPoint(x: -half, y: 1))
+        pointer.addLine(to: CGPoint(x: -half, y: 0.5))
+        // Flares into the bubble and ends in a rounded tip, as Apple's does.
+        pointer.addCurve(
+            to: CGPoint(x: -1.8, y: 1 - length),
+            control1: CGPoint(x: -half / 2, y: 0), control2: CGPoint(x: -3.6, y: -length / 2))
+        pointer.addQuadCurve(
+            to: CGPoint(x: 1.8, y: 1 - length), control: CGPoint(x: 0, y: -1 - length))
+        pointer.addCurve(
+            to: CGPoint(x: half, y: 0.5),
+            control1: CGPoint(x: 3.6, y: -length / 2), control2: CGPoint(x: half / 2, y: 0))
+        pointer.addLine(to: CGPoint(x: half, y: 1))
+        pointer.closeSubpath()
+
+        let (origin, angle): (CGPoint, CGFloat) = switch edge {
+        case .bottom: (CGPoint(x: tip, y: body.minY), 0)
+        case .top: (CGPoint(x: tip, y: body.maxY), .pi)
+        case .left: (CGPoint(x: body.minX, y: tip), -.pi / 2)
+        case .right: (CGPoint(x: body.maxX, y: tip), .pi / 2)
+        }
+        var place = CGAffineTransform(translationX: origin.x, y: origin.y).rotated(by: angle)
+        guard let placed = pointer.copy(using: &place) else { return bubble }
+        return bubble.union(placed)
     }
 }
