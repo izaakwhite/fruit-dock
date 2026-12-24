@@ -20,6 +20,7 @@ final class PanelPresenter: DockPresenting {
 
     private let previews = WindowPreviews()
     private let badges = DockBadges()
+    let autoHide = AutoHideController()
     private var dayObserver: NSObjectProtocol?
     private var widgets: [DockWidget: WidgetSnapshot] = [:]
 
@@ -43,6 +44,8 @@ final class PanelPresenter: DockPresenting {
         refreshArtwork()
     }
 
+    func setAutoHide(_ timing: AutoHideTiming?) { autoHide.setTiming(timing) }
+
     var presentedDisplays: Set<DisplayID> { Set(panels.keys) }
 
     func present(on display: DisplayInfo, configuration: DockConfiguration) {
@@ -61,6 +64,7 @@ final class PanelPresenter: DockPresenting {
             badge: { [badges] in badges.labels[$0.path] },
             widget: { [weak self] in self?.widgets[$0] })
         panels[display.id] = panel
+        autoHide.attach(panel, to: display.id)
 
         // A surface created mid-session has missed the last render.
         if !lastElements.isEmpty {
@@ -73,11 +77,13 @@ final class PanelPresenter: DockPresenting {
         // Detached from the dictionary before fading, so a surface mid-fade is
         // never mistaken for a live one if displays change again during it.
         panels.removeValue(forKey: displayID)?.fadeOutAndClose()
+        autoHide.detach(displayID)
     }
 
     func dismissAll() {
         for panel in panels.values { panel.fadeOutAndClose() }
         panels.removeAll()
+        autoHide.detachAll()
     }
 
     func reposition(_ displayID: DisplayID) {

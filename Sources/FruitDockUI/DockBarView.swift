@@ -583,6 +583,12 @@ final class DockBarView: NSView {
         }
     }
 
+    /// Ends hovering without waiting for the pointer to be seen leaving.
+    func endHover() {
+        for slot in slots { slot.icon?.endHover() }
+        setMagnifying(false)
+    }
+
     /// Reported in window coordinates; the panel converts to screen, since
     /// only it knows which window it belongs to.
     private func reportHover() {
@@ -870,6 +876,8 @@ private final class IconView: NSView {
             )
         )
     }
+
+    func endHover() { isHovered = false }
 
     override func mouseEntered(with event: NSEvent) { isHovered = true }
     override func mouseExited(with event: NSEvent) { isHovered = false }

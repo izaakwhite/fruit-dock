@@ -174,6 +174,31 @@ struct SystemDockPreferencesTests {
         #expect(applications.isEmpty)
     }
 
+    // MARK: - Auto-hide
+
+    @Test("Auto-hide timing falls back to the Dock's own when unset or absurd")
+    func autoHideTimingFallsBack() {
+        // 1000 is how people get rid of Apple's Dock. Ours would vanish too.
+        for stored in [nil, 1000, -1, .nan, .infinity] as [Double?] {
+            #expect(SystemDockPreferences.autoHideDelay(stored) == 0.15)
+            #expect(SystemDockPreferences.autoHideTimeModifier(stored) == 1)
+        }
+    }
+
+    @Test("Zero is a setting, not an absence")
+    func zeroTimingIsHonoured() {
+        #expect(SystemDockPreferences.autoHideDelay(0) == 0)
+        #expect(AutoHideTiming(delay: 0, timeModifier: 0).slideDuration == 0)
+        #expect(AutoHideTiming(delay: 0.4, timeModifier: 2).slideDuration
+            == 2 * AutoHideTiming(delay: nil, timeModifier: nil).slideDuration)
+    }
+
+    @Test("A shared edge never reveals sooner than an ordinary one")
+    func sharedEdgeDelay() {
+        #expect(AutoHideTiming(delay: 0, timeModifier: nil).sharedEdgeDelay > 0)
+        #expect(AutoHideTiming(delay: 2, timeModifier: nil).sharedEdgeDelay == 2)
+    }
+
     // MARK: - show-recents
 
     @Test("Recents default to on when the user has never set the preference")

@@ -113,6 +113,10 @@ final class FakeSystemDock: SystemDockReading {
     /// whose Dock size was never changed.
     var tileSize: Double?
 
+    var autoHides = false
+    var autoHideDelay: Double?
+    var autoHideTimeModifier: Double?
+
     init(
         persistent: [ApplicationInfo] = [],
         recents: [ApplicationInfo] = [],
@@ -212,6 +216,16 @@ final class FakePresenter: DockPresenting {
 
     func show(_ snapshot: WidgetSnapshot, for widget: DockWidget) {
         widgetUpdates.append((widget, snapshot))
+    }
+
+    /// Every value set, in order. A nil element is auto-hide being switched off.
+    private(set) var autoHideTimings: [AutoHideTiming?] = []
+    /// What was on screen when each arrived.
+    private(set) var displaysAtAutoHide: [Set<DisplayID>] = []
+
+    func setAutoHide(_ timing: AutoHideTiming?) {
+        autoHideTimings.append(timing)
+        displaysAtAutoHide.append(presentedDisplays)
     }
 
     func refreshAppearance() {

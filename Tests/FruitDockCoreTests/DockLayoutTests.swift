@@ -137,4 +137,31 @@ struct DockLayoutTests {
         let frame = DockLayout.frame(for: size, edge: .bottom, in: builtIn, margin: 0)
         #expect(frame.minY == builtIn.minY)
     }
+
+    @Test("An auto-hiding dock sits on the display's real edge", arguments: DockEdge.allCases)
+    func autoHideAreaIgnoresNegligibleInset(edge: DockEdge) {
+        // A negative origin, with what a hidden Dock may keep on every side.
+        let frame = ScreenRect(x: -1920, y: -300, width: 1920, height: 1080)
+        let visible = ScreenRect(x: -1916, y: -296, width: 1912, height: 1072)
+        let area = DockLayout.autoHideArea(frame: frame, visibleFrame: visible, edge: edge)
+
+        switch edge {
+        case .bottom: #expect(area.minY == frame.minY)
+        case .top: #expect(area.maxY == frame.maxY)
+        case .left: #expect(area.minX == frame.minX)
+        case .right: #expect(area.maxX == frame.maxX)
+        }
+        // Only that side moves.
+        #expect(DockLayout.outset(visible, by: 4, towards: edge) == area)
+    }
+
+    @Test("An auto-hiding dock still clears the menu bar and a visible Dock")
+    func autoHideAreaClearsWhatIsThere() {
+        let frame = ScreenRect(x: 0, y: 0, width: 1512, height: 982)
+        let visible = ScreenRect(x: 0, y: 70, width: 1512, height: 875)
+        for edge in DockEdge.allCases {
+            #expect(DockLayout.autoHideArea(
+                frame: frame, visibleFrame: visible, edge: edge) == visible)
+        }
+    }
 }
