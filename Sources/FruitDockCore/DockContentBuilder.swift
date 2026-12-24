@@ -113,7 +113,10 @@ public enum DockContentBuilder {
             append(item.application, isPinned: true)
         }
 
-        if showsRunningApps {
+        // With recents shown, Apple's Dock keeps unpinned running apps in that
+        // section too, after the recents themselves. Without it they directly
+        // follow the pinned ones.
+        if showsRunningApps, !showsRecentApps {
             for application in running {
                 append(application, isPinned: false)
             }
@@ -123,11 +126,10 @@ public enum DockContentBuilder {
 
         // Recents are a section of their own, behind a separator, so a tile
         // the user never chose to put there cannot be mistaken for one they
-        // did. Anything already placed above is skipped rather than repeated:
-        // an app that is pinned or running is on the dock already, and Apple's
-        // Dock likewise never lists it twice.
+        // did. Anything already placed above is skipped rather than repeated,
+        // as Apple's Dock never lists an app twice.
         if showsRecentApps {
-            let recentEntries = recents
+            let recentEntries = (recents + (showsRunningApps ? running : []))
                 .filter { seen.insert($0.bundleIdentifier).inserted }
                 .map { application in
                     DockElement.app(

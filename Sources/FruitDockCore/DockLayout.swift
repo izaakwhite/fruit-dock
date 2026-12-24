@@ -6,8 +6,8 @@
 /// would go unnoticed on a single-display Mac.
 public enum DockLayout {
 
-    /// Gap between the dock and the edge it sits against.
-    public static let defaultMargin: Double = 8
+    /// Gap between the dock and the edge it sits against, as Apple's Dock has.
+    public static let defaultMargin: Double = 4
 
     /// - Parameters:
     ///   - size: how large the dock wants to be, from its contents.

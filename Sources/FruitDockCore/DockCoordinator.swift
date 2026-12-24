@@ -49,8 +49,8 @@ public final class DockCoordinator {
 
             // Someone who enlarged their Dock wanted larger icons, and that
             // intent should carry across rather than being overridden by a
-            // constant that happens to differ. This is the base size; each
-            // display then scales it — see `DockSizing`.
+            // constant that happens to differ. Each display shrinks it only
+            // when the dock would not fit — see `DockSizing`.
             seeded.iconSize = SystemDockPreferences.tileSize(systemDock.tileSize)
 
             // Magnification comes over too, so the second dock behaves like the
@@ -268,6 +268,14 @@ extension DockCoordinator: DockActionHandling {
 
     public func isPinned(_ application: ApplicationInfo) -> Bool {
         configuration.isPinned(application.bundleIdentifier)
+    }
+
+    public func hide(_ application: ApplicationInfo) {
+        applicationProvider.hide(application)
+    }
+
+    public func revealInFinder(_ application: ApplicationInfo) {
+        applicationProvider.revealInFinder(application)
     }
 
     public func openTrash() {

@@ -14,6 +14,8 @@ struct DockRenderingTests {
             activated.append(application.name)
         }
         func quit(_ application: ApplicationInfo) {}
+        func hide(_ application: ApplicationInfo) {}
+        func revealInFinder(_ application: ApplicationInfo) {}
         func togglePin(_ application: ApplicationInfo) {}
         func isPinned(_ application: ApplicationInfo) -> Bool { true }
         func openTrash() {}
@@ -119,16 +121,71 @@ struct DockRenderingTests {
         #expect(dock.tiles.map(dock.frame) == resting)
     }
 
-    @Test("The running indicator has a lane the icon does not cover", arguments: DockEdge.allCases)
-    func indicatorIsNotCovered(edge: DockEdge) throws {
-        let tile = try #require(dock(edge).tiles.first)
-        let icon = try #require(tile.subviews.first).frame
+    @Test("Icons are centred across the bar, clear of the running indicator",
+          arguments: DockEdge.allCases, [1, 2] as [CGFloat])
+    func iconsAreCentred(edge: DockEdge, maximum: CGFloat) throws {
+        let dock = dock(edge, maximum: maximum)
+        let tile = try #require(dock.tiles.first)
+        let icon = try #require(tile.subviews.first)
+        let frame = icon.convert(icon.bounds, to: dock.bar)
+        let background = dock.bar.backgroundGuide.frame
 
-        #expect(icon.width == 48 && icon.height == 48)
-        switch edge {
-        case .bottom, .top: #expect(icon.minY == DockBarView.indicatorLane)
-        case .left: #expect(icon.minX == DockBarView.indicatorLane)
-        case .right: #expect(tile.bounds.maxX - icon.maxX == DockBarView.indicatorLane)
+        #expect(frame.width == 48 && frame.height == 48)
+        if edge.isVertical {
+            #expect(frame.midX == background.midX)
+        } else {
+            #expect(frame.midY == background.midY)
+        }
+    }
+
+    @Test("Hovering without magnification leaves the icon exactly as it was")
+    func plainHoverChangesNothing() throws {
+        let dock = dock(.bottom)
+        let tile = try #require(dock.tiles.first)
+        let icon = try #require(tile.subviews.first)
+        let resting = icon.frame
+
+        dock.move(to: NSPoint(x: dock.frame(tile).midX, y: dock.frame(tile).midY))
+
+        #expect(icon.frame == resting)
+        #expect(icon.layer.map { CATransform3DIsIdentity($0.transform) } ?? true)
+    }
+
+    @Test("Finder offers neither Quit nor Remove, as in Apple's Dock")
+    func menusFollowApple() throws {
+        func titles(_ id: String, running: Bool) throws -> [String] {
+            let bar = DockBarView(edge: .bottom)
+            bar.update(elements: [.app(DockEntry(
+                application: ApplicationInfo(
+                    bundleIdentifier: id, name: "App",
+                    path: "/System/Library/CoreServices/Finder.app"),
+                isPinned: true, isRunning: running))], iconSize: 48)
+            let tile = try #require(
+                bar.subviews.compactMap { $0 as? NSStackView }.first?.arrangedSubviews.first)
+            let event = try #require(NSEvent.mouseEvent(
+                with: .rightMouseDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+            let menu = try #require(tile.menu(for: event))
+            return menu.items.flatMap { [$0] + ($0.submenu?.items ?? []) }
+                .filter { !$0.isSeparatorItem }.map(\.title)
+        }
+
+        #expect(try titles("com.apple.finder", running: true)
+            == ["Options", "Show in Finder", "Hide"])
+        #expect(try titles("app", running: true)
+            == ["Options", "Remove from Dock", "Show in Finder", "Hide", "Quit"])
+        #expect(try titles("app", running: false)
+            == ["Options", "Remove from Dock", "Show in Finder", "Open"])
+    }
+
+    @Test("The label's pointer stays on the bubble when it is pushed back on screen",
+          arguments: DockEdge.allCases)
+    func labelShape(edge: DockEdge) {
+        let view = HoverBubbleView()
+        view.frame = NSRect(x: 0, y: 0, width: 90, height: 31)
+        for tip in [-50, 0, 45, 500] as [CGFloat] {
+            view.setShape(edge: edge, tip: tip)
+            #expect(view.bounds.contains(view.body))
         }
     }
 
@@ -184,7 +241,7 @@ struct DockRenderingTests {
     @Test("Closing a dock mid-hover hides its label and leaves it at rest")
     func removalEndsHover() throws {
         let dock = dock(.bottom, maximum: 2)
-        let resting = dock.tiles.map(\.frame.size)
+        let resting = dock.tiles.map(\.frame.width)
         var label: String?
         dock.bar.onHover = { label = $0?.0 }
 
@@ -201,6 +258,6 @@ struct DockRenderingTests {
         dock.bar.removeFromSuperview()
 
         #expect(label == nil)
-        #expect(dock.tiles.map(\.frame.size) == resting)
+        #expect(dock.tiles.map(\.frame.width) == resting)
     }
 }

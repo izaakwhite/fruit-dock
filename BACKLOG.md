@@ -343,6 +343,24 @@ The failure is silent, which is what makes it worth recording: three features wo
 
 Failure is benign by construction: an absent attribute reads as "not full-screen", and the `AXUIElementIsAttributeSettable` check is expected to reject the move anyway. So this degrades to a redundant belt rather than a broken feature. Recorded because a future reader will wonder why one attribute in that file is a string literal.
 
+### 🟡 T15 — Differences from Apple's Dock that remain
+**Added 2026-12-23**
+
+The goal is now a dock indistinguishable from Apple's. Size, gaps, corner radius, magnification, section order and the hover label were measured on macOS 26 and matched to about a point, from one Mac, one display and a bottom Dock. Icons are therefore no longer scaled by display height, which Apple's Dock does not do. Known to differ still:
+
+| Apple's Dock | fruit-dock | What it needs |
+|---|---|---|
+| Minimised windows show a live preview | A dimmed app icon | Screen Recording permission, or the private SPI ruled out in B8 — a decision |
+| A stack tile shows its top item, and opens as a fan, grid or list | The folder's icon, opening in Finder | Reading the folder, which prompts for access to Downloads |
+| Unread badges | None | Possibly the Dock's own Accessibility tree; unproven |
+| Icons bounce while an app launches | Nothing | Room above the bar, as magnification has |
+| Calendar's icon shows today's date | A fixed icon | Drawing it, as the live tile is a private plug-in |
+| Drag to reorder, add or remove; files can be dropped on icons | None | Drag and drop throughout |
+| Auto-hide | None | FR-2.3 |
+| Menus list open windows and offer Open at Login and Show All Windows | Options, Hide, Quit or Open | Accessibility for the window list |
+
+The timing of the label and of magnification arriving and leaving has not been measured (issue #3).
+
 ### 🟢 T6 — Config schema versioning
 **Phase:** 4
 

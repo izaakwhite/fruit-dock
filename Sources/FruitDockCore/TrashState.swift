@@ -12,4 +12,17 @@ public enum TrashState {
         guard let linkCount else { return false }
         return linkCount - 2 - (hasFinderMetadata ? 1 : 0) > 0
     }
+
+    /// Whether to draw the dark bin.
+    ///
+    /// Follows the system's *icon* style, not dark mode: a Mac in dark mode
+    /// with default icons keeps the light bin, as seen on a real Dock.
+    ///
+    /// - Parameter iconStyle: `AppleIconAppearanceTheme`, nil when never
+    ///   changed. Only that case has been observed; the others go by name.
+    public static func usesDarkArtwork(iconStyle: String?, isDarkMode: Bool) -> Bool {
+        guard let iconStyle else { return false }
+        return iconStyle.hasSuffix("Dark")
+            || (iconStyle.hasSuffix("Automatic") && isDarkMode)
+    }
 }

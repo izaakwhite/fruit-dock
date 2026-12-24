@@ -122,8 +122,8 @@ struct DockContentBuilderTests {
 
     // MARK: - Recent apps
 
-    @Test("Recent apps form their own section after the running ones")
-    func recentsFollowRunningBehindSeparator() {
+    @Test("Recents and unpinned running apps share a section, as in Apple's Dock")
+    func recentsAndRunningShareASection() {
         // A tile the user never chose must not read as one they did, so the
         // section is divided rather than merged into the run of icons.
         let elements = DockContentBuilder.elements(
@@ -135,8 +135,8 @@ struct DockContentBuilderTests {
             showsTrash: false
         )
 
-        #expect(apps(elements) == [safari, terminal, notes])
-        #expect(elements[2] == .separator)
+        #expect(apps(elements) == [safari, notes, terminal])
+        #expect(elements[1] == .separator)
         // Recents are not pinned, whatever else they are.
         #expect(elements.last?.entry?.isPinned == false)
     }

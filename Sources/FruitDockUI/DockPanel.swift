@@ -16,13 +16,11 @@ final class DockPanel: NSPanel {
     /// whatever they measured when the panel was built.
     private var iconSize: CGFloat
 
-    /// The configured base size, kept so the panel can tell whether a display
-    /// change has invalidated the size it was built at.
+    /// The configured size, before crowding shrinks it. Kept apart from
+    /// `iconSize` because only a change in *this* makes the panel out of date.
     private let baseIconSize: Double
-    /// The size this display would get with room to spare, before crowding
-    /// shrinks it. Kept apart from `iconSize` because only a change in *this*
-    /// means the display itself changed.
-    private let preferredIconSize: CGFloat
+    private let magnifies: Bool
+    private let largeIconSize: Double
     /// The visible dock's size. The window is larger when magnification is on.
     private var restingSize: NSSize = .zero
     private var headroom: (along: CGFloat, across: CGFloat) = (0, 0)
@@ -35,35 +33,18 @@ final class DockPanel: NSPanel {
     }
 
     /// Gap between the dock and the screen edge it sits against.
-    private static let margin: CGFloat = 8
+    private static let margin = CGFloat(DockLayout.defaultMargin)
 
     init(display: DisplayInfo, screen: NSScreen, configuration: DockConfiguration) {
         self.displayID = display.id
         self.edge = configuration.edge
 
-        // Sized to this display, not to a constant. The same dock that suits a
-        // laptop looks lost on a large external monitor, and vice versa. Fixed
-        // at construction because a panel already belongs to one display for
-        // its lifetime — a display that changes resolution is torn down and
-        // rebuilt rather than resized.
         self.baseIconSize = configuration.iconSize
-        self.preferredIconSize = DockSizing.iconSize(
-            base: configuration.iconSize,
-            displayHeight: screen.frame.height
-        )
-        self.iconSize = preferredIconSize
-        self.bar = DockBarView(edge: configuration.edge, iconSize: preferredIconSize)
+        self.magnifies = configuration.magnifies
+        self.largeIconSize = configuration.largeIconSize
+        self.iconSize = DockSizing.iconSize(base: configuration.iconSize)
+        self.bar = DockBarView(edge: configuration.edge, iconSize: iconSize)
         bar.displayID = display.id
-
-        // A ratio, so it survives the fitting that shrinks tiles on a crowded
-        // display: the tiles get smaller, the growth stays proportional.
-        bar.maximumMagnification = CGFloat(
-            DockMagnification.maximumScale(
-                largeSize: configuration.largeIconSize,
-                tileSize: configuration.iconSize,
-                isEnabled: configuration.magnifies
-            )
-        )
 
         super.init(
             contentRect: .zero,
@@ -122,7 +103,9 @@ final class DockPanel: NSPanel {
     // MARK: - Appearance
 
     private func makeContentView() -> NSView {
-        guard bar.magnifies else {
+        // By the setting, not by whether tiles would grow right now: that
+        // depends on how crowded the dock is, which changes while it is open.
+        guard magnifies else {
             let container = makeBackgroundView(embedding: bar)
             background = container
             return container
@@ -230,12 +213,9 @@ final class DockPanel: NSPanel {
 
     /// The dock's corner radius for a given icon size.
     ///
-    /// Kept as a ratio of the tile rather than a constant so the shape holds at
-    /// every scale. The figure comes from matching Apple's Dock at its default
-    /// size by eye, which is the only reference available — issue #3 tracks
-    /// measuring it properly.
+    /// A ratio of the tile, so the shape holds at every scale.
     static func cornerRadius(forIconSize iconSize: CGFloat) -> CGFloat {
-        (iconSize * 0.375).rounded()
+        DockMetrics.default.cornerRadius(iconSize: iconSize)
     }
 
     /// Re-rounds the existing background rather than rebuilding it.
@@ -341,7 +321,6 @@ final class DockPanel: NSPanel {
 
         return DockSizing.iconSize(
             base: base,
-            displayHeight: screen.frame.height,
             tileCount: elements.count - separators,
             separatorCount: separators,
             availableLength: available
@@ -352,26 +331,17 @@ final class DockPanel: NSPanel {
         resizeAndReposition(elements: nil)
     }
 
-    /// Whether this panel is still the right size for its display.
+    /// Whether the settings this panel was built from have since changed.
     ///
-    /// Icon size is fixed at construction, so a display that changes resolution
-    /// — or one whose configured base size changed — leaves the panel drawn at
-    /// a scale that no longer suits it. Repositioning alone would move a
-    /// wrongly sized dock to the right place. The presenter rebuilds instead of
-    /// resizing in place, since orientation and glass are also fixed at
-    /// construction and a rebuild is already the established way to change them.
+    /// They are fixed at construction, so the presenter rebuilds rather than
+    /// repositions. A display that merely changes resolution does not count:
+    /// the size is re-fitted to it on the next render.
     func isStale(for configuration: DockConfiguration) -> Bool {
-        guard let screen = SystemDisplayProvider.screen(for: displayID) else {
-            // No screen means the panel is about to be dismissed anyway.
-            return false
-        }
-
-        let wanted = DockSizing.iconSize(
-            base: configuration.iconSize, displayHeight: screen.frame.height)
-
-        // Against the preference, not the size being drawn: a crowded dock is
+        // Against the setting, not the size being drawn: a crowded dock is
         // drawn smaller than it prefers and is not out of date for it.
-        return wanted != preferredIconSize || configuration.iconSize != baseIconSize
+        configuration.iconSize != baseIconSize
+            || configuration.magnifies != magnifies
+            || configuration.largeIconSize != largeIconSize
     }
 
     // MARK: - Geometry
@@ -391,6 +361,9 @@ final class DockPanel: NSPanel {
             let fitted = Self.iconSize(
                 for: elements, base: baseIconSize, edge: edge, on: screen)
             bar.update(elements: elements, iconSize: fitted)
+            bar.maximumMagnification = CGFloat(
+                DockMagnification.maximumScale(
+                    largeSize: largeIconSize, tileSize: fitted, isEnabled: magnifies))
 
             if fitted != iconSize {
                 iconSize = fitted

@@ -99,4 +99,12 @@ struct TrashStateTests {
     func unreadable() {
         #expect(!TrashState.isFull(linkCount: nil, hasFinderMetadata: false))
     }
+
+    @Test("Dark mode alone does not darken the Trash")
+    func trashFollowsIconStyle() {
+        #expect(!TrashState.usesDarkArtwork(iconStyle: nil, isDarkMode: true))
+        #expect(TrashState.usesDarkArtwork(iconStyle: "RegularDark", isDarkMode: false))
+        #expect(TrashState.usesDarkArtwork(iconStyle: "RegularAutomatic", isDarkMode: true))
+        #expect(!TrashState.usesDarkArtwork(iconStyle: "RegularAutomatic", isDarkMode: false))
+    }
 }

@@ -11,10 +11,11 @@ public enum DockMagnification {
 
     /// How far the effect reaches, in tiles either side of the cursor.
     ///
-    /// Chosen to match the real Dock by eye at its default size. Issue #3
-    /// tracks measuring it properly; it is a constant here so that when it is
-    /// measured there is exactly one place to change.
-    public static let influence: Double = 2.5
+    /// Measured on macOS 26 (issue #3): with the cursor centred on a tile, its
+    /// neighbours grew by about 0.9 and 0.45 of what it did and the third not at
+    /// all, to within a point of screenshot error. This curve gives 0.87, 0.5
+    /// and 0; the 2.5 previously chosen by eye gave 0.81 and 0.31.
+    public static let influence: Double = 3
 
     /// Scale for a tile at a given distance from the cursor.
     ///
@@ -109,7 +110,9 @@ public enum DockMagnification {
     ///
     /// - Parameters:
     ///   - largeSize: `largesize` from `com.apple.dock`.
-    ///   - tileSize: `tilesize` from the same place.
+    ///   - tileSize: the size tiles are *drawn* at, not `tilesize`. A crowded
+    ///     Dock shrinks its tiles but still magnifies to the full `largesize`,
+    ///     so it can magnify even where `largesize` is the smaller setting.
     public static func maximumScale(largeSize: Double?, tileSize: Double, isEnabled: Bool) -> Double {
         guard isEnabled, let largeSize, tileSize > 0, largeSize > tileSize else { return 1 }
         return largeSize / tileSize
@@ -181,7 +184,9 @@ public enum DockMagnification {
     /// An upper bound on how much a run can grow, for reserving room.
     public static func maximumGrowth(tileCount: Int, tileSize: Double, maximum: Double) -> Double {
         guard maximum > 1 else { return 0 }
-        let affected = min(Double(tileCount), (influence * 2).rounded(.up))
+        // The curve summed over every tile it reaches peaks at 3.87, with the
+        // cursor midway between two of them.
+        let affected = min(Double(tileCount), 3.87)
         return affected * tileSize * (maximum - 1)
     }
 }

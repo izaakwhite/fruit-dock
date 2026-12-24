@@ -242,6 +242,14 @@ final class SystemApplicationProvider: ApplicationProviding {
         runningApplication(for: application.bundleIdentifier)?.terminate()
     }
 
+    func hide(_ application: ApplicationInfo) {
+        runningApplication(for: application.bundleIdentifier)?.hide()
+    }
+
+    func revealInFinder(_ application: ApplicationInfo) {
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: application.path)])
+    }
+
     private func runningApplication(for bundleID: String) -> NSRunningApplication? {
         NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == bundleID }
     }

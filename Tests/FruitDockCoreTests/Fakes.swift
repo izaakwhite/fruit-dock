@@ -63,6 +63,12 @@ final class FakeApplicationProvider: ApplicationProviding {
         quit.append(application)
     }
 
+    private(set) var hidden: [ApplicationInfo] = []
+    private(set) var revealed: [ApplicationInfo] = []
+
+    func hide(_ application: ApplicationInfo) { hidden.append(application) }
+    func revealInFinder(_ application: ApplicationInfo) { revealed.append(application) }
+
     func openTrash() {
         trashOpenCount += 1
     }

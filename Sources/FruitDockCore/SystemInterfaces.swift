@@ -37,6 +37,12 @@ public protocol ApplicationProviding: AnyObject {
     /// Asks the app to quit. FR-3.5.
     func quit(_ application: ApplicationInfo)
 
+    /// Hides the app's windows, as ⌘H does.
+    func hide(_ application: ApplicationInfo)
+
+    /// Selects the app's bundle in Finder.
+    func revealInFinder(_ application: ApplicationInfo)
+
     /// Reveals the Trash in Finder.
     func openTrash()
 
@@ -155,6 +161,8 @@ public protocol DockActionHandling: AnyObject {
     /// be brought up on that screen rather than wherever macOS would default.
     func activate(_ application: ApplicationInfo, on displayID: DisplayID?)
     func quit(_ application: ApplicationInfo)
+    func hide(_ application: ApplicationInfo)
+    func revealInFinder(_ application: ApplicationInfo)
     func togglePin(_ application: ApplicationInfo)
     func isPinned(_ application: ApplicationInfo) -> Bool
     func openTrash()

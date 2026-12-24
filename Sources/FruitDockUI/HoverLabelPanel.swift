@@ -8,12 +8,12 @@ import FruitDockCore
 @MainActor
 final class HoverLabelPanel: NSPanel {
     private let label = NSTextField(labelWithString: "")
-    private var background: NSView?
+    private var bubble = HoverBubbleView()
 
-    private static let horizontalPadding: CGFloat = 10
-    private static let verticalPadding: CGFloat = 5
-    private static let cornerRadius: CGFloat = 6
-    /// Distance between the label and the icon it describes.
+    // Measured from Apple's Dock on macOS 26, to about a point (issue #3).
+    private static let horizontalPadding: CGFloat = 12.5
+    private static let verticalPadding: CGFloat = 4
+    /// Distance between the pointer's tip and the icon it describes.
     private static let gap: CGFloat = 8
 
     init() {
@@ -35,97 +35,20 @@ final class HoverLabelPanel: NSPanel {
         isReleasedWhenClosed = false
         ignoresMouseEvents = true  // never steal a click meant for the icon
 
-        label.font = .systemFont(ofSize: 12, weight: .medium)
+        label.font = .systemFont(ofSize: 14)
         label.textColor = .labelColor
         label.alignment = .center
 
-        contentView = makeContentView()
+        refreshAppearance()
         alphaValue = 0
     }
 
-    // MARK: - Appearance
-
-    private func makeContentView() -> NSView {
-        let container = Self.makeBackground(embedding: label)
-        background = container
-        return container
-    }
-
-    /// Rebuilds the background after an accessibility setting changes.
-    ///
-    /// This label previously never checked Reduce Transparency at all — see
-    /// PR description. Fixing that here, alongside Liquid Glass adoption,
-    /// closes that gap rather than propagating it into a third material.
+    /// Rebuilds the background, which depends on Reduce Transparency.
     func refreshAppearance() {
-        contentView = makeContentView()
-    }
-
-    /// Liquid Glass on macOS 26+, `.toolTip` material below that, and a solid
-    /// fill under Reduce Transparency regardless of OS version — matching
-    /// `DockPanel.makeBackgroundView()`. See backlog T8 Tier 1.
-    private static func makeBackground(embedding label: NSView) -> NSView {
-        let radius = cornerRadius
-
-        if SystemAppearance.reducesTransparency {
-            return solidBackground(radius: radius, embedding: label)
-        }
-        if #available(macOS 26, *) {
-            return glassBackground(radius: radius, embedding: label)
-        }
-        return toolTipBackground(radius: radius, embedding: label)
-    }
-
-    private static func solidBackground(radius: CGFloat, embedding label: NSView) -> NSView {
-        let solid = SurfaceView(radius: radius, fill: .windowBackgroundColor)
-        embedWithPadding(label, in: solid)
-        return solid
-    }
-
-    private static func toolTipBackground(radius: CGFloat, embedding label: NSView) -> NSView {
-        let material = NSVisualEffectView()
-        material.material = .toolTip
-        material.blendingMode = .behindWindow
-        material.state = .active
-        material.wantsLayer = true
-        material.layer?.cornerRadius = radius
-        material.layer?.masksToBounds = true
-        embedWithPadding(label, in: material)
-        return material
-    }
-
-    /// See the equivalent note in `DockPanel.glassBackground` about using
-    /// `contentView` rather than `addSubview`. The label needs padding that
-    /// `contentView`'s edge-to-edge Auto Layout tie doesn't provide on its
-    /// own, so the padding lives in an intermediate plain view that becomes
-    /// the glass's `contentView`.
-    @available(macOS 26, *)
-    private static func glassBackground(radius: CGFloat, embedding label: NSView) -> NSView {
-        let glass = NSGlassEffectView()
-        glass.style = .regular
-        glass.cornerRadius = radius
-        glass.contentView = paddedWrapper(around: label)
-        return glass
-    }
-
-    private static func paddedWrapper(around label: NSView) -> NSView {
-        let wrapper = NSView()
-        embedWithPadding(label, in: wrapper)
-        return wrapper
-    }
-
-    private static func embedWithPadding(_ label: NSView, in container: NSView) {
-        label.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(label)
-        NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(
-                equalTo: container.leadingAnchor, constant: horizontalPadding),
-            label.trailingAnchor.constraint(
-                equalTo: container.trailingAnchor, constant: -horizontalPadding),
-            label.topAnchor.constraint(
-                equalTo: container.topAnchor, constant: verticalPadding),
-            label.bottomAnchor.constraint(
-                equalTo: container.bottomAnchor, constant: -verticalPadding),
-        ])
+        bubble = HoverBubbleView()
+        label.removeFromSuperview()
+        bubble.addSubview(label)
+        contentView = bubble
     }
 
     /// Shows `text` adjacent to `iconFrame`, which must be in screen
@@ -133,23 +56,24 @@ final class HoverLabelPanel: NSPanel {
     func show(text: String, near iconFrame: NSRect, edge: DockEdge, on screen: NSScreen) {
         label.stringValue = text
 
-        let size = NSSize(
-            width: label.intrinsicContentSize.width + Self.horizontalPadding * 2,
-            height: label.intrinsicContentSize.height + Self.verticalPadding * 2
-        )
+        let text = label.intrinsicContentSize
+        let pointer = HoverBubbleView.pointerLength
+        let body = NSSize(
+            width: (text.width + Self.horizontalPadding * 2).rounded(.up),
+            height: (text.height + Self.verticalPadding * 2).rounded(.up))
+        // The window holds the bubble and its pointer, which is on the side
+        // facing the dock.
+        let size = edge.isVertical
+            ? NSSize(width: body.width + pointer, height: body.height)
+            : NSSize(width: body.width, height: body.height + pointer)
 
-        var origin: NSPoint
-        switch edge {
-        case .bottom:
-            origin = NSPoint(x: iconFrame.midX - size.width / 2, y: iconFrame.maxY + Self.gap)
+        var origin = switch edge {
+        case .bottom: NSPoint(x: iconFrame.midX - size.width / 2, y: iconFrame.maxY + Self.gap)
         case .top:
-            origin = NSPoint(
-                x: iconFrame.midX - size.width / 2, y: iconFrame.minY - size.height - Self.gap)
-        case .left:
-            origin = NSPoint(x: iconFrame.maxX + Self.gap, y: iconFrame.midY - size.height / 2)
+            NSPoint(x: iconFrame.midX - size.width / 2, y: iconFrame.minY - size.height - Self.gap)
+        case .left: NSPoint(x: iconFrame.maxX + Self.gap, y: iconFrame.midY - size.height / 2)
         case .right:
-            origin = NSPoint(
-                x: iconFrame.minX - size.width - Self.gap, y: iconFrame.midY - size.height / 2)
+            NSPoint(x: iconFrame.minX - size.width - Self.gap, y: iconFrame.midY - size.height / 2)
         }
 
         // Keep the label on screen: a long app name beside the first or last
@@ -159,6 +83,15 @@ final class HoverLabelPanel: NSPanel {
         origin.y = min(max(origin.y, bounds.minY + 4), bounds.maxY - size.height - 4)
 
         setFrame(NSRect(origin: origin, size: size), display: true)
+
+        // At the icon rather than the bubble's middle, which differ once the
+        // bubble has been nudged back on screen.
+        let tip = edge.isVertical ? iconFrame.midY - origin.y : iconFrame.midX - origin.x
+        bubble.setShape(edge: edge, tip: tip)
+        label.frame = NSRect(
+            x: bubble.body.midX - text.width / 2, y: bubble.body.midY - text.height / 2,
+            width: text.width, height: text.height)
+        invalidateShadow()
         orderFrontRegardless()
 
         fade(to: 1)
@@ -180,5 +113,105 @@ final class HoverLabelPanel: NSPanel {
             context.duration = duration * 0.5
             animator().alphaValue = alpha
         }
+    }
+}
+
+/// The label's rounded bubble, with a pointer towards the icon it names.
+///
+/// Not glass, unlike the dock: `NSGlassEffectView` only draws rounded
+/// rectangles, and the pointer is what makes this read as Apple's label.
+@MainActor
+final class HoverBubbleView: NSView {
+    static let pointerLength: CGFloat = 6
+    private static let pointerWidth: CGFloat = 14
+    private static let cornerRadius: CGFloat = 10
+
+    private let material: NSVisualEffectView?
+    private var edge: DockEdge = .bottom
+    private var tip: CGFloat = 0
+
+    init() {
+        material = SystemAppearance.reducesTransparency ? nil : NSVisualEffectView()
+        super.init(frame: .zero)
+        guard let material else { return }
+        material.material = .toolTip
+        material.blendingMode = .behindWindow
+        material.state = .active
+        material.autoresizingMask = [.width, .height]
+        addSubview(material)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    /// The bubble without its pointer.
+    var body: NSRect {
+        let length = Self.pointerLength
+        return switch edge {
+        case .bottom: NSRect(x: 0, y: length, width: bounds.width, height: bounds.height - length)
+        case .top: NSRect(x: 0, y: 0, width: bounds.width, height: bounds.height - length)
+        case .left: NSRect(x: length, y: 0, width: bounds.width - length, height: bounds.height)
+        case .right: NSRect(x: 0, y: 0, width: bounds.width - length, height: bounds.height)
+        }
+    }
+
+    /// - Parameter tip: where the pointer sits along the side facing the dock.
+    func setShape(edge: DockEdge, tip: CGFloat) {
+        self.edge = edge
+        let along = edge.isVertical ? bounds.height : bounds.width
+        // Clear of the rounded corners, where it would float free of the bubble.
+        let inset = min(Self.cornerRadius + Self.pointerWidth / 2, along / 2)
+        self.tip = min(max(tip, inset), along - inset)
+
+        needsDisplay = true
+        guard let material else { return }
+        material.frame = bounds
+        let paths = shape
+        material.maskImage = NSImage(size: bounds.size, flipped: false) { _ in
+            NSColor.black.setFill()
+            paths.forEach { $0.fill() }
+            return true
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard material == nil else { return }
+        NSColor.windowBackgroundColor.setFill()
+        shape.forEach { $0.fill() }
+    }
+
+    /// Two paths filled in turn: as one, their overlap could cancel out.
+    private var shape: [NSBezierPath] {
+        let body = body
+        let half = Self.pointerWidth / 2
+        let points: [NSPoint] = switch edge {
+        case .bottom: [
+            NSPoint(x: tip - half, y: body.minY), NSPoint(x: tip, y: 0),
+            NSPoint(x: tip + half, y: body.minY),
+        ]
+        case .top: [
+            NSPoint(x: tip - half, y: body.maxY), NSPoint(x: tip, y: bounds.maxY),
+            NSPoint(x: tip + half, y: body.maxY),
+        ]
+        case .left: [
+            NSPoint(x: body.minX, y: tip - half), NSPoint(x: 0, y: tip),
+            NSPoint(x: body.minX, y: tip + half),
+        ]
+        case .right: [
+            NSPoint(x: body.maxX, y: tip - half), NSPoint(x: bounds.maxX, y: tip),
+            NSPoint(x: body.maxX, y: tip + half),
+        ]
+        }
+        let pointer = NSBezierPath()
+        pointer.move(to: points[0])
+        pointer.line(to: points[1])
+        pointer.line(to: points[2])
+        pointer.close()
+
+        return [
+            NSBezierPath(
+                roundedRect: body, xRadius: Self.cornerRadius, yRadius: Self.cornerRadius),
+            pointer,
+        ]
     }
 }

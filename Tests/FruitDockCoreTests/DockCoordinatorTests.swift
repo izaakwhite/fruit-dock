@@ -292,6 +292,15 @@ struct DockCoordinatorTests {
         #expect(subject.apps.quit == [Fixture.safari])
     }
 
+    @Test("Hiding and revealing reach the application provider")
+    func hideAndRevealForward() {
+        let subject = makeSubject()
+        subject.coordinator.hide(Fixture.safari)
+        subject.coordinator.revealInFinder(Fixture.preview)
+        #expect(subject.apps.hidden == [Fixture.safari])
+        #expect(subject.apps.revealed == [Fixture.preview])
+    }
+
     @Test("Opening Trash is forwarded to the system")
     func trashForwards() {
         let subject = makeSubject()
@@ -372,7 +381,7 @@ struct DockCoordinatorTests {
         )
         subject.coordinator.start()
 
-        #expect(subject.presenter.renderedApps == [Fixture.safari, Fixture.preview])
+        #expect(subject.presenter.renderedApps == [Fixture.preview, Fixture.safari])
     }
 
     @Test("A recent app that has been deleted is not offered")
