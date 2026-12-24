@@ -111,6 +111,9 @@ final class DockPanel: NSPanel {
     }
 
     override func close() {
+        // Ends any easing. A closed window's display link is paused, not
+        // stopped, and would keep the bar alive for good.
+        bar.removeFromSuperview()
         // The label is a separate window and would outlive its dock otherwise.
         hoverLabel.orderOut(nil)
         super.close()

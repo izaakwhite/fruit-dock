@@ -180,4 +180,27 @@ struct DockRenderingTests {
         #expect(!panel.isStale(for: configuration))
         #expect(panel.isStale(for: DockConfiguration(iconSize: 32)))
     }
+
+    @Test("Closing a dock mid-hover hides its label and leaves it at rest")
+    func removalEndsHover() throws {
+        let dock = dock(.bottom, maximum: 2)
+        let resting = dock.tiles.map(\.frame.size)
+        var label: String?
+        dock.bar.onHover = { label = $0?.0 }
+
+        let tile = try #require(dock.tiles.first)
+        let centre = NSPoint(x: dock.frame(tile).midX, y: dock.frame(tile).midY)
+        dock.move(to: centre)
+        let enter = try #require(NSEvent.enterExitEvent(
+            with: .mouseEntered, location: centre, modifierFlags: [], timestamp: 0,
+            windowNumber: dock.window.windowNumber, context: nil,
+            eventNumber: 0, trackingNumber: 0, userData: nil))
+        tile.mouseEntered(with: enter)
+        #expect(label == "App 0")
+
+        dock.bar.removeFromSuperview()
+
+        #expect(label == nil)
+        #expect(dock.tiles.map(\.frame.size) == resting)
+    }
 }

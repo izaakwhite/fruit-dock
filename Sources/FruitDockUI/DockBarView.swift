@@ -229,6 +229,10 @@ final class DockBarView: NSView {
         strength = 0
         targetStrength = 0
         cursor = nil
+        // Before resizing, which would otherwise show the label again for a
+        // dock that has just gone.
+        hovered = nil
+        onHover(nil)
         applyMagnification()
     }
 
