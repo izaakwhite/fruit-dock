@@ -67,15 +67,27 @@ public enum WindowPlacementRules {
     /// An ineligible main window is a deliberate state, not a race: the user
     /// minimised it or sent it full-screen. That is `nothingToMove`, and no
     /// amount of retrying will change it.
-    public static func windowToMove(among candidates: [WindowCandidate]) -> WindowPlacementOutcome {
+    ///
+    /// - Parameter awaitingRestore: whether this click has just un-minimised a
+    ///   window. It goes on reading as minimised until it has left the Dock, so
+    ///   in that one case minimised *is* a race and worth waiting out.
+    public static func windowToMove(
+        among candidates: [WindowCandidate],
+        awaitingRestore: Bool = false
+    ) -> WindowPlacementOutcome {
         guard !candidates.isEmpty else { return .waitForWindows }
 
+        let index: Int
         if let main = candidates.firstIndex(where: \.isMain) {
-            return candidates[main].isEligible ? .move(main) : .nothingToMove
+            index = main
+        } else if candidates.count == 1 {
+            index = 0
+        } else {
+            return .waitForWindows
         }
 
-        guard candidates.count == 1 else { return .waitForWindows }
-        return candidates[0].isEligible ? .move(0) : .nothingToMove
+        if candidates[index].isEligible { return .move(index) }
+        return awaitingRestore && candidates[index].isMinimised ? .waitForWindows : .nothingToMove
     }
 
     /// Picks the window a dock click should un-minimise, if any.
@@ -102,5 +114,30 @@ public enum WindowPlacementRules {
         if let main = candidates.firstIndex(where: \.isMain) { return main }
 
         return candidates.count == 1 ? 0 : nil
+    }
+
+    /// Finds the window a minimised tile stands for.
+    ///
+    /// The position recorded when the tile was drawn cannot be trusted alone:
+    /// applications report windows front to back, so using one window moves the
+    /// others. The title has to agree as well. A title can also change while
+    /// its window is minimised — a browser tab finishing loading — so when no
+    /// title matches, a *sole* minimised window is still unambiguous. Anything
+    /// less certain restores nothing, which beats restoring the wrong window.
+    ///
+    /// - Parameter minimizedTitles: one entry per window in the application's
+    ///   current list: its title if it is minimised, nil if it is not.
+    public static func windowToRestore(
+        matching window: MinimizedWindow,
+        among minimizedTitles: [String?]
+    ) -> Int? {
+        if minimizedTitles.indices.contains(window.index),
+           minimizedTitles[window.index] == window.title {
+            return window.index
+        }
+        if let moved = minimizedTitles.firstIndex(of: window.title) { return moved }
+
+        let minimized = minimizedTitles.indices.filter { minimizedTitles[$0] != nil }
+        return minimized.count == 1 ? minimized[0] : nil
     }
 }

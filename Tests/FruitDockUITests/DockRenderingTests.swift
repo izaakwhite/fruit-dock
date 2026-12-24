@@ -1,0 +1,206 @@
+import AppKit
+import Testing
+@testable import FruitDockUI
+import FruitDockCore
+
+/// The dock laid out for real, in a window that is never shown.
+@MainActor
+@Suite("Dock rendering")
+struct DockRenderingTests {
+
+    final class Handler: DockActionHandling {
+        var activated: [String] = []
+        func activate(_ application: ApplicationInfo, on displayID: DisplayID?) {
+            activated.append(application.name)
+        }
+        func quit(_ application: ApplicationInfo) {}
+        func togglePin(_ application: ApplicationInfo) {}
+        func isPinned(_ application: ApplicationInfo) -> Bool { true }
+        func openTrash() {}
+        func open(_ folder: DockFolder) {}
+        func restore(_ window: WindowTile) {}
+    }
+
+    struct Dock {
+        let window: NSWindow
+        let bar: DockBarView
+
+        @MainActor var tiles: [NSView] {
+            bar.subviews.compactMap { $0 as? NSStackView }.first?.arrangedSubviews ?? []
+        }
+        @MainActor func frame(_ view: NSView) -> NSRect { view.convert(view.bounds, to: nil) }
+
+        @MainActor func move(to point: NSPoint) {
+            let event = NSEvent.mouseEvent(
+                with: .mouseMoved, location: point, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil,
+                eventNumber: 0, clickCount: 0, pressure: 0)!
+            bar.mouseMoved(with: event)
+        }
+    }
+
+    nonisolated static func app(_ i: Int) -> DockElement {
+        .app(DockEntry(
+            application: ApplicationInfo(
+                bundleIdentifier: "app.\(i)", name: "App \(i)",
+                path: "/System/Library/CoreServices/Finder.app"),
+            isPinned: true, isRunning: true))
+    }
+
+    static let elements: [DockElement] =
+        (0..<6).map(app) + [.separator] + (6..<9).map(app) + [.separator, .trash]
+
+    func dock(_ edge: DockEdge, maximum: CGFloat = 1) -> Dock {
+        let bar = DockBarView(edge: edge, iconSize: 48)
+        bar.maximumMagnification = maximum
+        bar.update(elements: Self.elements, iconSize: 48)
+
+        let resting = DockBarView.size(
+            for: Self.elements, isVertical: edge.isVertical, iconSize: 48)
+        let room = DockBarView.headroom(
+            tileCount: Self.elements.count(where: \.isTile), iconSize: 48, maximum: maximum)
+        let frame = DockPanel.expand(
+            NSRect(origin: .zero, size: resting), by: room, edge: edge)
+
+        let window = NSWindow(
+            contentRect: frame, styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = bar
+        window.layoutIfNeeded()
+        return Dock(window: window, bar: bar)
+    }
+
+    @Test("At rest the background is exactly the dock's size", arguments: DockEdge.allCases)
+    func restingBackground(edge: DockEdge) {
+        for maximum in [1, 2.5] as [CGFloat] {
+            let size = dock(edge, maximum: maximum).bar.backgroundGuide.frame.size
+            #expect(size == DockBarView.size(
+                for: Self.elements, isVertical: edge.isVertical, iconSize: 48))
+        }
+    }
+
+    @Test("Magnified tiles stay inside the window and under the cursor", arguments: DockEdge.allCases)
+    func magnifiedTilesFit(edge: DockEdge) throws {
+        let dock = dock(edge, maximum: 128.0 / 48)
+        let resting = dock.tiles.map(dock.frame)
+        let window = dock.bar.bounds.insetBy(dx: -0.5, dy: -0.5)
+
+        for (index, element) in Self.elements.enumerated() where element.isTile {
+            let target = NSPoint(x: resting[index].midX, y: resting[index].midY)
+            dock.move(to: target)
+
+            let frames = dock.tiles.map(dock.frame)
+            for frame in frames { #expect(window.contains(frame)) }
+            // The tile grown the most is the one a click here would land on.
+            #expect(frames[index].contains(target))
+            #expect(frames.map(\.width).max() == frames[index].width)
+            #expect(frames[index].width > resting[index].width * 2)
+        }
+
+        // Neighbours make room rather than overlapping.
+        let frames = dock.tiles.map(dock.frame)
+        for (a, b) in zip(frames, frames.dropFirst()) {
+            #expect(!a.insetBy(dx: 0.5, dy: 0.5).intersects(b))
+        }
+    }
+
+    @Test("Passing over the empty room around the dock magnifies nothing")
+    func headroomIsNotTheDock() {
+        let dock = dock(.bottom, maximum: 2)
+        let resting = dock.tiles.map(dock.frame)
+
+        dock.move(to: NSPoint(x: dock.bar.bounds.midX, y: dock.bar.bounds.maxY - 1))
+        #expect(dock.tiles.map(dock.frame) == resting)
+
+        dock.move(to: NSPoint(x: dock.bar.bounds.midX, y: 20))
+        #expect(dock.tiles.map(dock.frame) != resting)
+
+        dock.move(to: NSPoint(x: 1, y: 20))
+        #expect(dock.tiles.map(dock.frame) == resting)
+    }
+
+    @Test("The running indicator has a lane the icon does not cover", arguments: DockEdge.allCases)
+    func indicatorIsNotCovered(edge: DockEdge) throws {
+        let tile = try #require(dock(edge).tiles.first)
+        let icon = try #require(tile.subviews.first).frame
+
+        #expect(icon.width == 48 && icon.height == 48)
+        switch edge {
+        case .bottom, .top: #expect(icon.minY == DockBarView.indicatorLane)
+        case .left: #expect(icon.minX == DockBarView.indicatorLane)
+        case .right: #expect(tile.bounds.maxX - icon.maxX == DockBarView.indicatorLane)
+        }
+    }
+
+    @Test("VoiceOver sees each icon as a labelled button it can press")
+    func iconsAreAccessible() throws {
+        let dock = dock(.bottom)
+        let handler = Handler()
+        dock.bar.actionHandler = handler
+        let tile = try #require(dock.tiles.first)
+
+        #expect(tile.isAccessibilityElement())
+        #expect(tile.accessibilityRole() == .button)
+        #expect(tile.accessibilityLabel() == "App 0")
+        #expect(tile.accessibilityValue() as? String == "Running")
+        #expect(tile.accessibilityPerformPress())
+        #expect(handler.activated == ["App 0"])
+    }
+
+    @Test("A solid background follows a switch between light and dark")
+    func surfaceFollowsTheme() throws {
+        let surface = SurfaceView(radius: 8, fill: .windowBackgroundColor, border: .separatorColor)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 50, height: 50),
+            styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = surface
+
+        window.appearance = NSAppearance(named: .aqua)
+        surface.displayIfNeeded()
+        let light = try #require(surface.layer?.backgroundColor)
+
+        window.appearance = NSAppearance(named: .darkAqua)
+        surface.displayIfNeeded()
+        #expect(surface.layer?.backgroundColor != light)
+    }
+
+    @Test("A crowded dock is not mistaken for one whose display changed",
+          .enabled(if: !NSScreen.screens.isEmpty))
+    func crowdedDockIsNotStale() throws {
+        let screen = try #require(NSScreen.screens.first)
+        let id = try #require(SystemDisplayProvider.displayID(for: screen))
+        let configuration = DockConfiguration(iconSize: 64)
+        let panel = DockPanel(
+            display: DisplayInfo(id: id, name: "Test"), screen: screen, configuration: configuration)
+        defer { panel.close() }
+
+        panel.update(elements: (0..<60).map(Self.app))
+
+        #expect(!panel.isStale(for: configuration))
+        #expect(panel.isStale(for: DockConfiguration(iconSize: 32)))
+    }
+
+    @Test("Closing a dock mid-hover hides its label and leaves it at rest")
+    func removalEndsHover() throws {
+        let dock = dock(.bottom, maximum: 2)
+        let resting = dock.tiles.map(\.frame.size)
+        var label: String?
+        dock.bar.onHover = { label = $0?.0 }
+
+        let tile = try #require(dock.tiles.first)
+        let centre = NSPoint(x: dock.frame(tile).midX, y: dock.frame(tile).midY)
+        dock.move(to: centre)
+        let enter = try #require(NSEvent.enterExitEvent(
+            with: .mouseEntered, location: centre, modifierFlags: [], timestamp: 0,
+            windowNumber: dock.window.windowNumber, context: nil,
+            eventNumber: 0, trackingNumber: 0, userData: nil))
+        tile.mouseEntered(with: enter)
+        #expect(label == "App 0")
+
+        dock.bar.removeFromSuperview()
+
+        #expect(label == nil)
+        #expect(dock.tiles.map(\.frame.size) == resting)
+    }
+}

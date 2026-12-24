@@ -43,8 +43,18 @@ final class WindowPlacer {
     /// At most one live retry chain per process.
     private var retries: [pid_t: Timer] = [:]
 
+    /// How long a restored window is given to leave the Dock before it is moved.
+    /// While it animates it reports its docked position.
+    static let restoreSettle: TimeInterval = 0.5
+
     init(permission: AccessibilityPermission) {
         self.permission = permission
+
+        // On the system-wide element, which sets it for the whole process. Set
+        // on an application's element it would cover that object only, leaving
+        // every read of that application's *windows* on the long default.
+        _ = AXUIElementSetMessagingTimeout(
+            AXUIElementCreateSystemWide(), Self.messagingTimeout)
     }
 
     /// Moves the process's main window onto the given display.
@@ -53,13 +63,24 @@ final class WindowPlacer {
     /// re-resolved on every attempt: `NSScreen` is neither `Sendable` nor
     /// stable, and a display can be unplugged mid-retry. Looking it up again
     /// each time means a vanished display simply ends the retries.
-    func place(pid: pid_t, onto displayID: DisplayID) {
+    ///
+    /// `afterRestoring` says a window was un-minimised by the same click, so it
+    /// needs a moment before it can be moved.
+    func place(pid: pid_t, onto displayID: DisplayID, afterRestoring: Bool = false) {
         // The newest request wins. Clicking the same app on a second display
         // while the first chain is still alive would otherwise leave two
         // chains fighting over the window, and repeated clicks would stack
         // chains without bound.
         cancelRetries(for: pid)
-        attempt(pid: pid, onto: displayID, deadline: Date().addingTimeInterval(Self.retryWindow))
+
+        let deadline = Date().addingTimeInterval(Self.retryWindow)
+        if afterRestoring {
+            scheduleAttempt(
+                in: Self.restoreSettle, pid: pid, onto: displayID,
+                deadline: deadline, awaitingRestore: true)
+        } else {
+            attempt(pid: pid, onto: displayID, deadline: deadline, awaitingRestore: false)
+        }
     }
 
     /// Ends any retry chain for a process, e.g. once it has terminated.
@@ -70,42 +91,44 @@ final class WindowPlacer {
     /// Whether the Accessibility API can be used at all right now.
     var hasPermission: Bool { permission.isGranted }
 
-    /// One of an application's minimised windows, with the index needed to find
-    /// it again.
-    struct MinimizedWindow {
-        var title: String
-        /// Position in the application's window list. Windows are addressed by
-        /// index rather than by holding the `AXUIElement`, which is not
-        /// `Sendable` and goes stale when the app closes or reorders windows.
-        var index: Int
+    /// The minimised windows of each process that answers.
+    ///
+    /// `nonisolated` so it can run off the main thread: this asks every window
+    /// of every process given, and one that is hung costs a full timeout per
+    /// question. A process that does not answer is left out rather than
+    /// reported as having none.
+    nonisolated static func minimizedWindows(
+        pids: Set<pid_t>
+    ) -> [pid_t: [MinimizedWindow]] {
+        var results: [pid_t: [MinimizedWindow]] = [:]
+        for pid in pids {
+            guard let windows = windows(of: AXUIElementCreateApplication(pid)) else { continue }
+            results[pid] = minimizedTitles(of: windows).enumerated().compactMap { index, title in
+                title.map { MinimizedWindow(title: $0, index: index) }
+            }
+        }
+        return results
     }
 
-    /// The application's currently minimised windows.
-    func minimizedWindows(pid: pid_t) -> [MinimizedWindow] {
-        guard permission.isGranted else { return [] }
-
-        let app = AXUIElementCreateApplication(pid)
-        _ = AXUIElementSetMessagingTimeout(app, Self.messagingTimeout)
-
-        return windows(of: app).enumerated().compactMap { index, window in
+    /// Each window's title if it is minimised, nil if it is not.
+    private nonisolated static func minimizedTitles(of windows: [AXUIElement]) -> [String?] {
+        windows.map { window in
             guard boolValue(window, kAXMinimizedAttribute) == true else { return nil }
-            return MinimizedWindow(title: stringValue(window, kAXTitleAttribute) ?? "", index: index)
+            return stringValue(window, kAXTitleAttribute) ?? ""
         }
     }
 
-    /// Un-minimises one specific window, addressed by index.
-    @discardableResult
-    func restore(windowAt index: Int, pid: pid_t) -> Bool {
-        guard permission.isGranted else { return false }
-
-        let app = AXUIElementCreateApplication(pid)
-        _ = AXUIElementSetMessagingTimeout(app, Self.messagingTimeout)
-
-        // Re-read rather than trusting the index: the list can change between
-        // the tile being drawn and the click arriving, and un-minimising the
-        // wrong window is worse than doing nothing.
-        let windows = windows(of: app)
-        guard windows.indices.contains(index) else { return false }
+    /// Un-minimises one specific window.
+    ///
+    /// Re-read rather than trusting the recorded position: the list can change
+    /// between the tile being drawn and the click arriving, and un-minimising
+    /// the wrong window is worse than doing nothing.
+    func restore(_ window: MinimizedWindow, pid: pid_t) -> Bool {
+        guard permission.isGranted,
+              let windows = Self.windows(of: AXUIElementCreateApplication(pid)),
+              let index = WindowPlacementRules.windowToRestore(
+                matching: window, among: Self.minimizedTitles(of: windows))
+        else { return false }
 
         return AXUIElementSetAttributeValue(
             windows[index], kAXMinimizedAttribute as CFString, kCFBooleanFalse) == .success
@@ -117,34 +140,29 @@ final class WindowPlacer {
     /// are all in the Dock activates with nothing on screen, so the click looks
     /// like it did nothing — which is exactly how it was reported.
     ///
-    /// Returns whether a window was restored, so the caller can wait for it to
-    /// come back before trying to place it: a window still animating out of the
-    /// Dock reports its docked position, and moving it then lands it in the
+    /// Returns the index of the window restored, so the caller can wait for it
+    /// to come back before trying to place it: a window still animating out of
+    /// the Dock reports its docked position, and moving it then lands it in the
     /// wrong place.
-    @discardableResult
-    func restoreMinimisedWindow(pid: pid_t) -> Bool {
-        guard permission.isGranted else { return false }
+    func restoreMinimisedWindow(pid: pid_t) -> Int? {
+        guard permission.isGranted else { return nil }
 
         let app = AXUIElementCreateApplication(pid)
-        _ = AXUIElementSetMessagingTimeout(app, Self.messagingTimeout)
-
-        let windows = windows(of: app)
-        guard !windows.isEmpty else { return false }
-
-        let main = elementValue(of: app, kAXMainWindowAttribute)
-        let candidates = windows.map { window in
-            describe(window, isMain: main.map { CFEqual(window, $0) } ?? false)
-        }
+        guard let windows = Self.windows(of: app), !windows.isEmpty else { return nil }
+        let candidates = candidates(for: windows, of: app)
 
         guard let index = WindowPlacementRules.windowToRestore(among: candidates) else {
-            return false
+            return nil
         }
 
-        return AXUIElementSetAttributeValue(
-            windows[index], kAXMinimizedAttribute as CFString, kCFBooleanFalse) == .success
+        let result = AXUIElementSetAttributeValue(
+            windows[index], kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+        return result == .success ? index : nil
     }
 
-    private func attempt(pid: pid_t, onto displayID: DisplayID, deadline: Date) {
+    private func attempt(
+        pid: pid_t, onto displayID: DisplayID, deadline: Date, awaitingRestore: Bool
+    ) {
         guard permission.isGranted else {
             // The app is already activated by this point; only the placement
             // is lost. Ask once, then stay out of the way.
@@ -153,17 +171,25 @@ final class WindowPlacer {
         }
         guard let screen = SystemDisplayProvider.screen(for: displayID) else { return }
 
-        guard moveMainWindow(pid: pid, onto: screen) == .waitForWindows,
-              Date() < deadline
-        else { return }
+        let outcome = moveMainWindow(pid: pid, onto: screen, awaitingRestore: awaitingRestore)
+        guard outcome == .waitForWindows, Date() < deadline else { return }
 
-        let timer = Timer.scheduledTimer(
-            withTimeInterval: Self.retryInterval, repeats: false
-        ) { [weak self] _ in
+        scheduleAttempt(
+            in: Self.retryInterval, pid: pid, onto: displayID,
+            deadline: deadline, awaitingRestore: awaitingRestore)
+    }
+
+    private func scheduleAttempt(
+        in delay: TimeInterval, pid: pid_t, onto displayID: DisplayID,
+        deadline: Date, awaitingRestore: Bool
+    ) {
+        let timer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.retries[pid] = nil
-                self.attempt(pid: pid, onto: displayID, deadline: deadline)
+                self.attempt(
+                    pid: pid, onto: displayID,
+                    deadline: deadline, awaitingRestore: awaitingRestore)
             }
         }
         retries[pid] = timer
@@ -171,17 +197,16 @@ final class WindowPlacer {
 
     // MARK: - Accessibility
 
-    private func moveMainWindow(pid: pid_t, onto screen: NSScreen) -> WindowPlacementOutcome {
+    private func moveMainWindow(
+        pid: pid_t, onto screen: NSScreen, awaitingRestore: Bool
+    ) -> WindowPlacementOutcome {
         let app = AXUIElementCreateApplication(pid)
-        _ = AXUIElementSetMessagingTimeout(app, Self.messagingTimeout)
-
-        let windows = windows(of: app)
-        let main = elementValue(of: app, kAXMainWindowAttribute)
-        let candidates = windows.map { window in
-            describe(window, isMain: main.map { CFEqual(window, $0) } ?? false)
+        guard let windows = Self.windows(of: app), !windows.isEmpty else {
+            return .waitForWindows
         }
 
-        let outcome = WindowPlacementRules.windowToMove(among: candidates)
+        let outcome = WindowPlacementRules.windowToMove(
+            among: candidates(for: windows, of: app), awaitingRestore: awaitingRestore)
         guard case .move(let index) = outcome else { return outcome }
 
         // A window that refuses the write behaves like one that was never
@@ -191,14 +216,23 @@ final class WindowPlacer {
         return move(windows[index], onto: screen) ? outcome : .nothingToMove
     }
 
+    private func candidates(
+        for windows: [AXUIElement], of app: AXUIElement
+    ) -> [WindowCandidate] {
+        let main = elementValue(of: app, kAXMainWindowAttribute)
+        return windows.map { window in
+            describe(window, isMain: main.map { CFEqual(window, $0) } ?? false)
+        }
+    }
+
     private func describe(_ window: AXUIElement, isMain: Bool) -> WindowCandidate {
         WindowCandidate(
             isMain: isMain,
-            isMinimised: boolValue(window, kAXMinimizedAttribute) ?? false,
+            isMinimised: Self.boolValue(window, kAXMinimizedAttribute) ?? false,
             // Not a `kAX…` constant: full-screen state is exposed under this
             // attribute name with no symbol in the headers. A window that does
             // not publish it is simply not full-screen.
-            isFullScreen: boolValue(window, "AXFullScreen") ?? false,
+            isFullScreen: Self.boolValue(window, "AXFullScreen") ?? false,
             canBeMoved: isSettable(window, kAXPositionAttribute)
         )
     }
@@ -235,12 +269,13 @@ final class WindowPlacer {
 
     // MARK: - Attribute reading
 
-    private func windows(of app: AXUIElement) -> [AXUIElement] {
+    /// Nil when the application did not answer, as opposed to having none.
+    private nonisolated static func windows(of app: AXUIElement) -> [AXUIElement]? {
         var raw: CFTypeRef?
         guard
             AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &raw) == .success,
             let windows = raw as? [AXUIElement]
-        else { return [] }
+        else { return nil }
         return windows
     }
 
@@ -255,7 +290,7 @@ final class WindowPlacer {
 
     /// Absent means "no", not "unknown": an app that does not publish
     /// `AXFullScreen` at all is one that has no full-screen windows.
-    private func boolValue(_ target: AXUIElement, _ attribute: String) -> Bool? {
+    private nonisolated static func boolValue(_ target: AXUIElement, _ attribute: String) -> Bool? {
         var raw: CFTypeRef?
         guard
             AXUIElementCopyAttributeValue(target, attribute as CFString, &raw) == .success,
@@ -269,7 +304,7 @@ final class WindowPlacer {
         return (object as? NSNumber)?.boolValue
     }
 
-    private func stringValue(_ target: AXUIElement, _ attribute: String) -> String? {
+    private nonisolated static func stringValue(_ target: AXUIElement, _ attribute: String) -> String? {
         var raw: CFTypeRef?
         guard
             AXUIElementCopyAttributeValue(target, attribute as CFString, &raw) == .success

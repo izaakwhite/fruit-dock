@@ -139,4 +139,52 @@ struct WindowPlacementRulesTests {
         let fullScreen = WindowCandidate(isMain: true, isFullScreen: true)
         #expect(WindowPlacementRules.windowToRestore(among: [fullScreen]) == nil)
     }
+
+    // MARK: - Moving a window that was just restored
+
+    @Test("A window on its way out of the Dock is waited for")
+    func restoringWindowIsWaitedFor() {
+        // It reads as minimised until it lands. Giving up there left it on
+        // whichever display it had been minimised from.
+        let main = WindowCandidate(isMain: true, isMinimised: true)
+        let sole = WindowCandidate(isMinimised: true)
+
+        #expect(WindowPlacementRules.windowToMove(among: [main], awaitingRestore: true) == .waitForWindows)
+        #expect(WindowPlacementRules.windowToMove(among: [sole], awaitingRestore: true) == .waitForWindows)
+    }
+
+    @Test("Waiting for a restore does not wait on a window that will never move")
+    func restoringDoesNotWaitForImmovable() {
+        let fullScreen = WindowCandidate(isMain: true, isFullScreen: true)
+        #expect(WindowPlacementRules.windowToMove(among: [fullScreen], awaitingRestore: true) == .nothingToMove)
+        #expect(WindowPlacementRules.windowToMove(among: [main], awaitingRestore: true) == .move(0))
+    }
+
+    // MARK: - Finding the window behind a tile
+
+    @Test("A tile finds its window after the list has been reordered")
+    func tileFollowsItsWindow() {
+        let tile = MinimizedWindow(title: "Report", index: 0)
+        #expect(WindowPlacementRules.windowToRestore(matching: tile, among: ["Notes", nil, "Report"]) == 2)
+    }
+
+    @Test("Identically titled windows are told apart by position")
+    func identicalTitlesUsePosition() {
+        let tile = MinimizedWindow(title: "", index: 1)
+        #expect(WindowPlacementRules.windowToRestore(matching: tile, among: ["", ""]) == 1)
+    }
+
+    @Test("A window retitled while minimised is found when it is the only one")
+    func retitledWindow() {
+        let tile = MinimizedWindow(title: "Loading", index: 0)
+        #expect(WindowPlacementRules.windowToRestore(matching: tile, among: [nil, "Loaded"]) == 1)
+    }
+
+    @Test("A tile whose window cannot be identified restores nothing")
+    func unidentifiableTile() {
+        let tile = MinimizedWindow(title: "Gone", index: 0)
+        #expect(WindowPlacementRules.windowToRestore(matching: tile, among: ["A", "B"]) == nil)
+        #expect(WindowPlacementRules.windowToRestore(matching: tile, among: [nil, nil]) == nil)
+        #expect(WindowPlacementRules.windowToRestore(matching: tile, among: []) == nil)
+    }
 }

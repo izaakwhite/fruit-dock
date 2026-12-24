@@ -114,4 +114,74 @@ public enum DockMagnification {
         guard isEnabled, let largeSize, tileSize > 0, largeSize > tileSize else { return 1 }
         return largeSize / tileSize
     }
+
+    /// A run of elements laid out for one cursor position.
+    public struct Run: Equatable, Sendable {
+        /// One per element. Separators are always 1.
+        public var scales: [Double]
+        public var length: Double
+        /// How far the run's centre moves from where it rests.
+        public var shift: Double
+    }
+
+    /// Lays out a whole run, separators included.
+    ///
+    /// The point under the cursor stays under the cursor. Growing the run about
+    /// its own middle instead would slide tiles sideways beneath the pointer
+    /// near either end, so the largest tile would not be the one clicked.
+    ///
+    /// - Parameters:
+    ///   - extents: each element's resting length.
+    ///   - magnifies: which elements grow. Separators do not, but still take up
+    ///     room, which is why the cursor is measured in points and not tiles.
+    ///   - cursor: points from the start of the resting run, nil when away.
+    public static func run(
+        extents: [Double],
+        magnifies: [Bool],
+        cursor: Double?,
+        maximum: Double,
+        spacing: Double
+    ) -> Run {
+        let resting = extents.reduce(0, +) + Double(max(extents.count - 1, 0)) * spacing
+        let atRest = Run(scales: extents.map { _ in 1 }, length: resting, shift: 0)
+
+        guard let cursor, maximum > 1,
+              let tile = zip(extents, magnifies).first(where: { $0.1 })?.0
+        else { return atRest }
+
+        let pitch = tile + spacing
+        var scales: [Double] = []
+        var start = 0.0
+        var grownStart = 0.0
+        // Where the point under the cursor ends up once everything has grown.
+        var grownCursor = min(cursor, 0)
+
+        for (extent, grows) in zip(extents, magnifies) {
+            let scale = grows
+                ? scale(distance: (start + extent / 2 - cursor) / pitch, maximum: maximum)
+                : 1
+            scales.append(scale)
+
+            if cursor >= start {
+                let within = min(cursor - start, extent)
+                grownCursor = grownStart + within * scale + max(cursor - start - extent, 0)
+            }
+            start += extent + spacing
+            grownStart += extent * scale + spacing
+        }
+
+        let length = grownStart - spacing
+        return Run(
+            scales: scales,
+            length: length,
+            shift: cursor - grownCursor + (length - resting) / 2
+        )
+    }
+
+    /// An upper bound on how much a run can grow, for reserving room.
+    public static func maximumGrowth(tileCount: Int, tileSize: Double, maximum: Double) -> Double {
+        guard maximum > 1 else { return 0 }
+        let affected = min(Double(tileCount), (influence * 2).rounded(.up))
+        return affected * tileSize * (maximum - 1)
+    }
 }
