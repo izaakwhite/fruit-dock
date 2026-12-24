@@ -27,6 +27,7 @@ public enum DockElement: Equatable, Sendable, Identifiable {
     case app(DockEntry)
     case folder(DockFolder)
     case minimizedWindow(WindowTile)
+    case widget(DockWidget)
     case separator
     case trash
 
@@ -35,6 +36,7 @@ public enum DockElement: Equatable, Sendable, Identifiable {
         case .app(let entry): entry.id
         case .folder(let folder): "folder:\(folder.path)"
         case .minimizedWindow(let window): "window:\(window.id)"
+        case .widget(let widget): "widget:\(widget.rawValue)"
         case .separator: "—separator—"
         case .trash: "—trash—"
         }
@@ -69,6 +71,7 @@ public enum DockContentBuilder {
     ///     a dock that reshuffles itself is unusable.
     ///   - running: apps currently running, from the system.
     ///   - recents: recently used apps, from Apple's Dock, most recent first.
+    ///   - widgets: the user's widgets, in their order.
     ///   - showsRunningApps: whether unpinned running apps appear after the
     ///     pinned ones. FR-3.4.
     ///   - showsRecentApps: whether the recents section appears at all.
@@ -79,6 +82,7 @@ public enum DockContentBuilder {
         recents: [ApplicationInfo] = [],
         folders: [DockFolder] = [],
         minimizedWindows: [WindowTile] = [],
+        widgets: [DockWidget] = [],
         showsRunningApps: Bool,
         showsRecentApps: Bool = false,
         showsTrash: Bool = true
@@ -146,6 +150,13 @@ public enum DockContentBuilder {
                 if !elements.isEmpty { elements.append(.separator) }
                 elements.append(contentsOf: recentEntries)
             }
+        }
+
+        // Widgets are ours, not Apple's, so they go between two of its sections
+        // rather than inside either: everything around them keeps its order.
+        if !widgets.isEmpty {
+            if !elements.isEmpty { elements.append(.separator) }
+            elements.append(contentsOf: widgets.map(DockElement.widget))
         }
 
         // Folders, minimised windows and the Trash share the last section, as

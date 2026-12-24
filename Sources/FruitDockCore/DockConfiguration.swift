@@ -67,6 +67,12 @@ public struct DockConfiguration: Codable, Equatable, Sendable {
     /// everything on screen, and nobody should be asked for that by surprise.
     public var showsWindowPreviews: Bool
 
+    /// Widgets the user switched on, in their order. None by default, so a dock
+    /// nobody has customised is still a copy of Apple's.
+    public var widgets: [DockWidget]
+
+    public var clockStyle: ClockStyle
+
     public init(
         schemaVersion: Int = DockConfiguration.currentSchemaVersion,
         disabledDisplays: Set<DisplayID> = [],
@@ -78,7 +84,9 @@ public struct DockConfiguration: Codable, Equatable, Sendable {
         showsRunningApps: Bool = true,
         showsRecentApps: Bool = false,
         avoidsSystemDockDisplay: Bool = true,
-        showsWindowPreviews: Bool = false
+        showsWindowPreviews: Bool = false,
+        widgets: [DockWidget] = [],
+        clockStyle: ClockStyle = .analogue
     ) {
         self.schemaVersion = schemaVersion
         self.disabledDisplays = disabledDisplays
@@ -91,6 +99,8 @@ public struct DockConfiguration: Codable, Equatable, Sendable {
         self.showsRecentApps = showsRecentApps
         self.avoidsSystemDockDisplay = avoidsSystemDockDisplay
         self.showsWindowPreviews = showsWindowPreviews
+        self.widgets = widgets
+        self.clockStyle = clockStyle
     }
 
     /// Sane fallback when nothing has been persisted, or when persisted data
@@ -126,6 +136,16 @@ public struct DockConfiguration: Codable, Equatable, Sendable {
         pinnedItems.removeAll { $0.bundleIdentifier == bundleIdentifier }
     }
 
+    // MARK: - Widgets
+
+    public mutating func setWidget(_ widget: DockWidget, isShown: Bool) {
+        if !isShown {
+            widgets.removeAll { $0 == widget }
+        } else if !widgets.contains(widget) {
+            widgets.append(widget)
+        }
+    }
+
     // MARK: - Decoding
 
     /// Decoded field by field with defaults rather than relying on the
@@ -157,6 +177,10 @@ public struct DockConfiguration: Codable, Equatable, Sendable {
         avoidsSystemDockDisplay = value(
             .avoidsSystemDockDisplay, or: fallback.avoidsSystemDockDisplay)
         showsWindowPreviews = value(.showsWindowPreviews, or: fallback.showsWindowPreviews)
+        // Per widget too, so one a newer build added does not cost the rest.
+        widgets = WidgetArrangement.unique(
+            value(.widgets, or: [Lenient<DockWidget>]()).compactMap(\.value))
+        clockStyle = value(.clockStyle, or: fallback.clockStyle)
     }
 }
 

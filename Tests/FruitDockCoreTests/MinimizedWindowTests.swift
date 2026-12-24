@@ -96,7 +96,8 @@ struct MinimizedWindowTests {
             systemDock: FakeSystemDock(),
             applicationCatalog: FakeApplicationCatalog(),
             store: FakeConfigurationStore(),
-            presenter: presenter
+            presenter: presenter,
+            widgetSystem: FakeWidgetSystem()
         )
         coordinator.start()
         #expect(presenter.renderedElements.contains { if case .minimizedWindow = $0 { return true }; return false })
@@ -116,7 +117,8 @@ struct MinimizedWindowTests {
             systemDock: FakeSystemDock(),
             applicationCatalog: FakeApplicationCatalog(),
             store: FakeConfigurationStore(),
-            presenter: FakePresenter()
+            presenter: FakePresenter(),
+            widgetSystem: FakeWidgetSystem()
         )
 
         coordinator.open(Fixture.downloads)

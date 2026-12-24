@@ -33,6 +33,7 @@ final class DockBarView: NSView {
     struct Artwork {
         var preview: @MainActor (WindowTile) -> NSImage? = { _ in nil }
         var badge: @MainActor (ApplicationInfo) -> String? = { _ in nil }
+        var widget: @MainActor (DockWidget) -> WidgetSnapshot? = { _ in nil }
     }
     var artwork = Artwork()
 
@@ -376,10 +377,44 @@ final class DockBarView: NSView {
                 if entry.id == Self.calendarBundleIdentifier {
                     tile.setIcon(Self.icon(for: entry.application), label: tile.label)
                 }
-            case .folder, .separator, .trash:
+            case .folder, .widget, .separator, .trash:
                 break
             }
         }
+    }
+
+    /// Redraws one widget's tile, or all of them.
+    func refreshWidgets(_ changed: DockWidget? = nil) {
+        for (element, slot) in zip(elements, slots) {
+            guard case .widget(let widget) = element, changed == nil || widget == changed,
+                  let tile = slot.icon
+            else { continue }
+
+            let label = widgetLabel(widget)
+            tile.setIcon(widgetIcon(widget), label: label)
+            // Its label may be showing, with the value that has just changed.
+            if hovered?.icon === tile {
+                hovered = (tile, label)
+                reportHover()
+            }
+        }
+    }
+
+    private func widgetLabel(_ widget: DockWidget) -> String {
+        artwork.widget(widget)?.label ?? widget.title
+    }
+
+    private func widgetIcon(_ widget: DockWidget) -> NSImage {
+        guard let snapshot = artwork.widget(widget) else { return NSImage() }
+        return WidgetArtwork.image(for: snapshot.face, isDark: usesDarkIcons)
+    }
+
+    /// As the application icons around it are drawn, which is not the same as
+    /// dark mode — see `TrashState.usesDarkArtwork`.
+    private var usesDarkIcons: Bool {
+        TrashState.usesDarkArtwork(
+            iconStyle: UserDefaults.standard.string(forKey: "AppleIconAppearanceTheme"),
+            isDarkMode: effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
     }
 
     private static let calendarBundleIdentifier = "com.apple.iCal"
@@ -407,6 +442,7 @@ final class DockBarView: NSView {
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         refreshTrash(force: true)
+        refreshWidgets()
     }
 
     private func makeView(for element: DockElement) -> NSView {
@@ -454,6 +490,28 @@ final class DockBarView: NSView {
                 edge: edge
             )
             icon.onActivate = { [weak self] in self?.actionHandler?.restore(window) }
+            attachHoverReporting(to: icon)
+            view = icon
+
+        case .widget(let widget):
+            let icon = IconView(
+                icon: widgetIcon(widget),
+                label: widgetLabel(widget),
+                isRunning: false,
+                edge: edge
+            )
+            icon.onActivate = { [weak self] in
+                self?.actionHandler?.open(widget, on: self?.displayID)
+            }
+            icon.commands = [
+                (isVertical ? "Move Up" : "Move Left", { [weak self] in
+                    self?.actionHandler?.move(widget, .earlier)
+                }),
+                (isVertical ? "Move Down" : "Move Right", { [weak self] in
+                    self?.actionHandler?.move(widget, .later)
+                }),
+                ("Remove from Dock", { [weak self] in self?.actionHandler?.remove(widget) }),
+            ]
             attachHoverReporting(to: icon)
             view = icon
 
@@ -566,11 +624,7 @@ final class DockBarView: NSView {
     /// the system symbol, and a missing symbol to the folder icon. A renamed
     /// resource costs fidelity, never a crash or a blank tile.
     private func trashIcon(isFull: Bool) -> NSImage {
-        let isDark = TrashState.usesDarkArtwork(
-            iconStyle: UserDefaults.standard.string(forKey: "AppleIconAppearanceTheme"),
-            isDarkMode: effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
-
-        let name = "s-trash\(isFull ? "full" : "empty")\(isDark ? "2" : "")"
+        let name = "s-trash\(isFull ? "full" : "empty")\(usesDarkIcons ? "2" : "")"
         let path = "\(Self.dockResources)/\(name)@2x.png"
 
         if let art = NSImage(contentsOfFile: path) {
@@ -650,6 +704,8 @@ private final class IconView: NSView {
     var windows: () -> [OpenWindow] = { [] }
     var onRaise: ((OpenWindow) -> Void)?
     var onTogglePin: (() -> Void)?
+    /// Menu items particular to this kind of tile.
+    var commands: [(title: String, run: () -> Void)] = []
     var onHoverChange: ((Bool) -> Void)?
     var isCurrentlyPinned = false
 
@@ -886,6 +942,12 @@ private final class IconView: NSView {
             menu.addItem(parent)
             menu.addItem(.separator())
         }
+        for (index, command) in commands.enumerated() {
+            let entry = item(command.title, #selector(runCommand(_:)))
+            entry.tag = index
+            menu.addItem(entry)
+        }
+        if !commands.isEmpty { menu.addItem(.separator()) }
         if onHide != nil { menu.addItem(item("Hide", #selector(hideApp))) }
         if onQuit != nil { menu.addItem(item("Quit", #selector(quitApp))) }
         if !isRunning, onActivate != nil { menu.addItem(item("Open", #selector(open))) }
@@ -895,6 +957,7 @@ private final class IconView: NSView {
     @objc private func raiseWindow(_ sender: NSMenuItem) {
         (sender.representedObject as? OpenWindow).map { onRaise?($0) }
     }
+    @objc private func runCommand(_ sender: NSMenuItem) { commands[sender.tag].run() }
     @objc private func open() { onActivate?() }
     @objc private func reveal() { onReveal?() }
     @objc private func hideApp() { onHide?() }

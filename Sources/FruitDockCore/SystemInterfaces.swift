@@ -160,6 +160,10 @@ public protocol DockPresenting: AnyObject {
     /// Whether minimised windows are drawn as pictures rather than as icons.
     func setShowsWindowPreviews(_ shows: Bool)
 
+    /// Redraws one widget's tile. Separate from `render` because a widget
+    /// changes on its own, and the dock around it must not be rebuilt for that.
+    func show(_ snapshot: WidgetSnapshot, for widget: DockWidget)
+
     /// Rebuilds surface chrome after a system appearance change.
     func refreshAppearance()
 }
@@ -186,4 +190,9 @@ public protocol DockActionHandling: AnyObject {
 
     func openWindows(of application: ApplicationInfo) -> [OpenWindow]
     func raise(_ window: OpenWindow, of application: ApplicationInfo)
+
+    /// Opens whatever macOS has for the widget's subject.
+    func open(_ widget: DockWidget, on displayID: DisplayID?)
+    func remove(_ widget: DockWidget)
+    func move(_ widget: DockWidget, _ direction: WidgetMove)
 }

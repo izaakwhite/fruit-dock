@@ -90,7 +90,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             systemDock: SystemDockDefaultsReader(),
             applicationCatalog: InstalledApplicationScanner(),
             store: UserDefaultsConfigurationStore(),
-            presenter: presenter
+            presenter: presenter,
+            widgetSystem: WidgetSystem()
         )
         // Weak on the presenter's side; the coordinator owns the relationship.
         presenter.actionHandler = coordinator
@@ -187,6 +188,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         addAccessibilityItem(to: menu)
         addPreviewItems(to: menu)
+        menu.addItem(WidgetsMenu.item(for: coordinator))
 
         menu.addItem(.separator())
 

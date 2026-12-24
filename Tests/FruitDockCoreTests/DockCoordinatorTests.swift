@@ -38,7 +38,8 @@ struct DockCoordinatorTests {
             systemDock: systemDock,
             applicationCatalog: catalog,
             store: store,
-            presenter: presenter
+            presenter: presenter,
+            widgetSystem: FakeWidgetSystem()
         )
         return (coordinator, displayProvider, appProvider, store, presenter, systemDock, catalog)
     }

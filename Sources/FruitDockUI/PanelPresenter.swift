@@ -21,6 +21,7 @@ final class PanelPresenter: DockPresenting {
     private let previews = WindowPreviews()
     private let badges = DockBadges()
     private var dayObserver: NSObjectProtocol?
+    private var widgets: [DockWidget: WidgetSnapshot] = [:]
 
     init() {
         previews.onChange = { [weak self] in self?.refreshArtwork() }
@@ -57,7 +58,8 @@ final class PanelPresenter: DockPresenting {
         panel.actionHandler = actionHandler
         panel.artwork = DockBarView.Artwork(
             preview: { [previews] in previews.image(for: $0) },
-            badge: { [badges] in badges.labels[$0.path] })
+            badge: { [badges] in badges.labels[$0.path] },
+            widget: { [weak self] in self?.widgets[$0] })
         panels[display.id] = panel
 
         // A surface created mid-session has missed the last render.
@@ -115,7 +117,16 @@ final class PanelPresenter: DockPresenting {
         }
     }
 
+    func show(_ snapshot: WidgetSnapshot, for widget: DockWidget) {
+        widgets[widget] = snapshot
+        for panel in panels.values { panel.refreshWidgets(widget) }
+    }
+
     func refreshAppearance() {
-        for panel in panels.values { panel.refreshAppearance() }
+        for panel in panels.values {
+            panel.refreshAppearance()
+            // Drawn with more contrast when that is asked for.
+            panel.refreshWidgets()
+        }
     }
 }

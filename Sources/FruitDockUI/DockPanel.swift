@@ -38,6 +38,7 @@ final class DockPanel: NSPanel {
     }
 
     func refreshArtwork() { bar.refreshArtwork() }
+    func refreshWidgets(_ changed: DockWidget? = nil) { bar.refreshWidgets(changed) }
 
     /// Gap between the dock and the screen edge it sits against.
     private static let margin = CGFloat(DockLayout.defaultMargin)

@@ -17,6 +17,8 @@ public final class DockCoordinator {
     private let applicationCatalog: any InstalledApplicationProviding
     private let store: any ConfigurationStoring
     private let presenter: any DockPresenting
+    private let widgetSystem: any WidgetSystemProviding
+    private let widgetMonitor: WidgetMonitor
 
     public private(set) var configuration: DockConfiguration
 
@@ -26,7 +28,8 @@ public final class DockCoordinator {
         systemDock: any SystemDockReading,
         applicationCatalog: any InstalledApplicationProviding,
         store: any ConfigurationStoring,
-        presenter: any DockPresenting
+        presenter: any DockPresenting,
+        widgetSystem: any WidgetSystemProviding
     ) {
         self.displayProvider = displayProvider
         self.applicationProvider = applicationProvider
@@ -34,6 +37,8 @@ public final class DockCoordinator {
         self.applicationCatalog = applicationCatalog
         self.store = store
         self.presenter = presenter
+        self.widgetSystem = widgetSystem
+        self.widgetMonitor = WidgetMonitor(system: widgetSystem)
 
         // FR-4.2: unreadable or absent settings must still yield a usable app.
         if let stored = store.load() {
@@ -82,6 +87,7 @@ public final class DockCoordinator {
     }
 
     public func start() {
+        widgetMonitor.onChange = { [weak presenter] in presenter?.show($1, for: $0) }
         presenter.setShowsWindowPreviews(configuration.showsWindowPreviews)
         displayProvider.onDisplayChange { [weak self] in
             self?.refreshDisplays()
@@ -130,6 +136,14 @@ public final class DockCoordinator {
     /// Every surface shows the same contents, so the list is built once and
     /// rendered everywhere — not rebuilt per display.
     public func refreshContents() {
+        let widgets = WidgetArrangement.shown(
+            configuration.widgets, hasBattery: hasBattery(for: configuration.widgets))
+        // Before rendering, so a new tile already has something to draw. With
+        // no dock on screen there is nobody to read them for.
+        widgetMonitor.run(
+            presenter.presentedDisplays.isEmpty ? [] : widgets,
+            clockStyle: configuration.clockStyle)
+
         presenter.render(
             DockContentBuilder.elements(
                 pinned: configuration.pinnedItems,
@@ -137,6 +151,7 @@ public final class DockCoordinator {
                 recents: recentApplications(),
                 folders: pinnedFolders(),
                 minimizedWindows: applicationProvider.minimizedWindows,
+                widgets: widgets,
                 showsRunningApps: configuration.showsRunningApps,
                 showsRecentApps: configuration.showsRecentApps
             )
@@ -251,6 +266,31 @@ public final class DockCoordinator {
         // Changes which displays qualify, so this is a display-level refresh.
         refreshDisplays()
     }
+
+    // MARK: - Widgets
+
+    /// The widgets this Mac has something to show for.
+    public var offeredWidgets: [DockWidget] {
+        WidgetArrangement.shown(DockWidget.allCases, hasBattery: widgetSystem.battery != nil)
+    }
+
+    /// Asked only when it matters: this runs on every refresh, and most docks
+    /// have no battery widget.
+    private func hasBattery(for widgets: [DockWidget]) -> Bool {
+        widgets.contains(.battery) && widgetSystem.battery != nil
+    }
+
+    public func setWidget(_ widget: DockWidget, isShown: Bool) {
+        configuration.setWidget(widget, isShown: isShown)
+        store.save(configuration)
+        refreshContents()
+    }
+
+    public func setClockStyle(_ style: ClockStyle) {
+        configuration.clockStyle = style
+        store.save(configuration)
+        refreshContents()
+    }
 }
 
 // MARK: - DockActionHandling
@@ -284,6 +324,25 @@ extension DockCoordinator: DockActionHandling {
 
     public func revealInFinder(_ application: ApplicationInfo) {
         applicationProvider.revealInFinder(application)
+    }
+
+    public func open(_ widget: DockWidget, on displayID: DisplayID?) {
+        switch widget.destination {
+        case .application(let application): activate(application, on: displayID)
+        case .settings(let pane): widgetSystem.openSettings(pane)
+        }
+    }
+
+    public func remove(_ widget: DockWidget) {
+        setWidget(widget, isShown: false)
+    }
+
+    public func move(_ widget: DockWidget, _ direction: WidgetMove) {
+        configuration.widgets = WidgetArrangement.moving(
+            widget, direction, in: configuration.widgets,
+            hasBattery: hasBattery(for: configuration.widgets))
+        store.save(configuration)
+        refreshContents()
     }
 
     public func openTrash() {

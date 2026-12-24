@@ -136,4 +136,34 @@ struct ConfigurationMigrationTests {
         #expect(try !decode(#"{"iconSize": 64}"#).showsWindowPreviews)
         #expect(try decode(#"{"showsWindowPreviews": true}"#).showsWindowPreviews)
     }
+
+    @Test("Settings saved before widgets existed show none")
+    func widgetsDefaultOff() throws {
+        let config = try decode(#"{"iconSize": 64}"#)
+        #expect(config.widgets.isEmpty)
+        #expect(config.clockStyle == .analogue)
+    }
+
+    @Test("Widgets keep their order through persistence")
+    func widgetsRoundTrip() throws {
+        let original = DockConfiguration(
+            widgets: [.storage, .clock, .battery], clockStyle: .digital)
+        let decoded = try JSONDecoder().decode(
+            DockConfiguration.self, from: JSONEncoder().encode(original))
+        #expect(decoded == original)
+    }
+
+    @Test("A widget this build does not know costs only itself, and a repeat is dropped")
+    func unknownWidgetIsSkipped() throws {
+        let config = try decode(#"""
+        {
+          "iconSize": 64,
+          "widgets": ["memory", "weather", 7, "clock", "memory"],
+          "clockStyle": "sundial"
+        }
+        """#)
+        #expect(config.widgets == [.memory, .clock])
+        #expect(config.clockStyle == .analogue)
+        #expect(config.iconSize == 64)
+    }
 }

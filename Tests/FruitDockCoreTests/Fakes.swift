@@ -208,6 +208,12 @@ final class FakePresenter: DockPresenting {
 
     func setShowsWindowPreviews(_ shows: Bool) { showsWindowPreviews = shows }
 
+    private(set) var widgetUpdates: [(widget: DockWidget, snapshot: WidgetSnapshot)] = []
+
+    func show(_ snapshot: WidgetSnapshot, for widget: DockWidget) {
+        widgetUpdates.append((widget, snapshot))
+    }
+
     func refreshAppearance() {
         appearanceRefreshCount += 1
     }
