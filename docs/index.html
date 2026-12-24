@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Makes "no external requests" something the browser enforces. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>fruit-dock: a dock for every display on your Mac</title>
+  <meta name="description" content="fruit-dock is a free, open source macOS menu-bar utility that puts a dock on the displays Apple’s Dock isn’t on, and moves out of the way when the Dock moves.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0c0c0e" media="(prefers-color-scheme: dark)">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="fruit-dock">
+  <meta property="og:title" content="fruit-dock: a dock for every display on your Mac">
+  <meta property="og:description" content="A free, open source menu-bar utility that puts a dock on the displays Apple’s Dock isn’t on.">
+  <meta property="og:url" content="https://izaakwhite.github.io/fruit-dock/">
+  <meta name="twitter:card" content="summary">
+  <link rel="canonical" href="https://izaakwhite.github.io/fruit-dock/">
+  <link rel="icon" href="img/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/site.css">
+  <script src="js/site.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <svg class="sprite" width="0" height="0" aria-hidden="true" focusable="false">
+    <defs>
+    <linearGradient id="g-slate" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#7c8aa5"/><stop offset="1" stop-color="#4d5a75"/></linearGradient>
+    <linearGradient id="g-teal" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#3fc1b0"/><stop offset="1" stop-color="#138577"/></linearGradient>
+    <linearGradient id="g-blue" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#6aa5f8"/><stop offset="1" stop-color="#2f63d6"/></linearGradient>
+    <linearGradient id="g-sun" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ffd466"/><stop offset="1" stop-color="#f0a020"/></linearGradient>
+    <linearGradient id="g-plum" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#b48af0"/><stop offset="1" stop-color="#7443c4"/></linearGradient>
+    <linearGradient id="g-cherry" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#f4688a"/><stop offset="1" stop-color="#cc1f48"/></linearGradient>
+    <linearGradient id="g-ink" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#4a4a55"/><stop offset="1" stop-color="#24242b"/></linearGradient>
+    <linearGradient id="g-moss" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#a3c65a"/><stop offset="1" stop-color="#648a25"/></linearGradient>
+    </defs>
+    <symbol id="i-files" viewBox="0 0 40 40"><rect x="1" y="1" width="38" height="38" rx="10" fill="url(#g-slate)"/><rect x="9" y="11" width="22" height="18" rx="3.5" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M17 11v18" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 40 40"><rect x="1" y="1" width="38" height="38" rx="10" fill="url(#g-teal)"/><circle cx="20" cy="20" r="10" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M10 20h20M20 10c-6 6-6 14 0 20c6-6 6-14 0-20" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-mail" viewBox="0 0 40 40"><rect x="1" y="1" width="38" height="38" rx="10" fill="url(#g-blue)"/><rect x="9" y="12" width="22" height="16" rx="3.5" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M10 14.500l10 7.500l10-7.500" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-notes" viewBox="0 0 40 40"><rect x="1" y="1" width="38" height="38" rx="10" fill="url(#g-sun)"/><path d="M12 14h16M12 20h16M12 26h9" fill="none" stroke="#5a3b00" stroke-width="2.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-photo" viewBox="0 0 40 40"><rect x="1" y="1" width="38" height="38" rx="10" fill="url(#g-plum)"/><circle cx="15" cy="14.500" r="2.600" fill="#fff"/><path d="M9 28l7-7l4.500 4l5-6.500l6 9.500z" fill="#fff"/></symbol>
+    <symbol id="i-music" viewBox="0 0 40 40"><rect x="1" y="1" width="38" height="38" rx="10" fill="url(#g-cherry)"/><path d="M16 26V13l11-2.500V23.500" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="13.500" cy="26" r="2.800" fill="#fff"/><circle cx="24.500" cy="23.500" r="2.800" fill="#fff"/></symbol>
+    <symbol id="i-code" viewBox="0 0 40 40"><rect x="1" y="1" width="38" height="38" rx="10" fill="url(#g-ink)"/><path d="M12 14l6 6l-6 6M21 27h7" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 40 40"><rect x="1" y="1" width="38" height="38" rx="10" fill="url(#g-moss)"/><path d="M12.500 27v-6M20 27V13M27.500 27v-9" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 40 40"><path d="M4 12a4 4 0 0 1 4-4h7.500l4 4H32a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z" fill="#d98a4e"/><path d="M4 17h32v13a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z" fill="#f3b07a"/></symbol>
+    <symbol id="i-window" viewBox="0 0 40 40"><rect x="3" y="7" width="34" height="26" rx="4" fill="#fff"/><path d="M3 11a4 4 0 0 1 4-4h26a4 4 0 0 1 4 4v2H3z" fill="#aab1c2"/><path d="M8 19h16M8 24h22M8 29h11" stroke="#c3c8d4" stroke-width="2" stroke-linecap="round"/><path d="M3 11a4 4 0 0 1 4-4h26a4 4 0 0 1 4 4v18a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4z" fill="none" stroke="#7d869c" stroke-width="1"/></symbol>
+    <symbol id="i-bin" viewBox="0 0 40 40"><path d="M9 11h22l-2.200 22a3 3 0 0 1-3 2.700H14.200a3 3 0 0 1-3-2.700z" fill="#dfe2ea"/><path d="M16 17l.8 13M24 17l-.8 13M20 17v13" stroke="#98a0b3" stroke-width="1.800" stroke-linecap="round"/><rect x="6.500" y="6.500" width="27" height="5" rx="2.500" fill="#aab1c2"/></symbol>
+    <symbol id="mark" viewBox="0 0 32 32"><path d="M10 14.500C10.600 9.500 13.600 5.400 19 3.600C19.200 8 20.400 11.600 22.400 14.800" class="mark-stem"/><circle cx="9.600" cy="18.200" r="5.400" class="mark-fruit"/><circle cx="22.600" cy="18.200" r="5.400" class="mark-fruit"/><rect x="3" y="26" width="26" height="4" rx="2" class="mark-bar"/></symbol>
+    <symbol id="menu-icon" viewBox="0 0 16 12"><rect x=".7" y=".7" width="14.600" height="10.600" rx="2.200" fill="none" stroke="currentColor" stroke-width="1.400"/><rect x="3.500" y="7" width="9" height="2" rx="1" fill="currentColor"/></symbol>
+    <symbol id="dock" viewBox="0 0 432 52">
+      <use href="#i-files" x="8" y="4" width="40" height="40"/>
+      <circle class="dot" cx="28" cy="48" r="1.7"/>
+      <use href="#i-globe" x="54" y="4" width="40" height="40"/>
+      <circle class="dot" cx="74" cy="48" r="1.7"/>
+      <use href="#i-mail" x="100" y="4" width="40" height="40"/>
+      <use href="#i-notes" x="146" y="4" width="40" height="40"/>
+      <circle class="dot" cx="166" cy="48" r="1.7"/>
+      <use href="#i-photo" x="192" y="4" width="40" height="40"/>
+      <use href="#i-music" x="238" y="4" width="40" height="40"/>
+      <path class="rule" d="M285 8v32"/>
+      <use href="#i-folder" x="292" y="4" width="40" height="40"/>
+      <use href="#i-window" x="338" y="4" width="40" height="40"/>
+      <use href="#i-bin" x="384" y="4" width="40" height="40"/>
+    </symbol>
+  </svg>
+
+  <header class="nav">
+    <div class="nav-inner">
+      <a class="brand" href="#top"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="#mark"/></svg>fruit-dock</a>
+      <nav aria-label="Main">
+        <a href="#features">Features</a>
+        <a href="#privacy">Privacy</a>
+        <a href="#build">Build</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+      <a class="button button-small" href="https://github.com/izaakwhite/fruit-dock">View on GitHub</a>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top">
+      <h1>A dock for every&nbsp;display.</h1>
+      <p class="lede">macOS keeps its Dock on one screen at a time. fruit-dock fills in the others, and steps aside when the Dock moves.</p>
+      <p class="actions">
+        <a class="button" href="https://github.com/izaakwhite/fruit-dock">View on GitHub</a>
+        <a class="button button-quiet" href="#build">Build from source</a>
+      </p>
+      <p class="note">Free and open source. In early development.</p>
+
+      <figure class="demo">
+        <div class="displays" aria-hidden="true">
+          <label class="display display-1" for="dock-1">
+            <span class="screen">
+              <span class="menubar"><i></i><i></i><i></i><svg viewBox="0 0 16 12"><use href="#menu-icon"/></svg></span>
+              <span class="window window-a"><i></i><i></i><i></i><i></i></span>
+              <span class="window window-b"><i></i><i></i><i></i></span>
+              <span class="dock dock-system"><b class="tag">macOS Dock</b><svg viewBox="0 0 432 52"><use href="#dock"/></svg></span>
+              <span class="dock dock-fruit"><b class="tag">fruit-dock</b><svg viewBox="0 0 432 52"><use href="#dock"/></svg></span>
+            </span>
+            <span class="stand"></span>
+          </label>
+          <label class="display display-2" for="dock-2">
+            <span class="screen">
+              <span class="menubar"><i></i><i></i><i></i><svg viewBox="0 0 16 12"><use href="#menu-icon"/></svg></span>
+              <span class="window window-a"><i></i><i></i><i></i><i></i></span>
+              <span class="window window-b"><i></i><i></i><i></i></span>
+              <span class="dock dock-system"><b class="tag">macOS Dock</b><svg viewBox="0 0 432 52"><use href="#dock"/></svg></span>
+              <span class="dock dock-fruit"><b class="tag">fruit-dock</b><svg viewBox="0 0 432 52"><use href="#dock"/></svg></span>
+            </span>
+            <span class="stand"></span>
+          </label>
+        </div>
+        <fieldset class="segmented">
+          <legend>Put the macOS Dock on</legend>
+          <div class="segments">
+            <span><input type="radio" name="system-dock" id="dock-1" value="1" aria-labelledby="dock-1-name" checked><label for="dock-1" id="dock-1-name">Display 1</label></span>
+            <span><input type="radio" name="system-dock" id="dock-2" value="2" aria-labelledby="dock-2-name"><label for="dock-2" id="dock-2-name">Display 2</label></span>
+          </div>
+        </fieldset>
+        <figcaption>An illustration, not a screenshot. Two displays, each with one dock: wherever the macOS Dock goes, fruit-dock takes the other.</figcaption>
+        <p class="visually-hidden" id="demo-status" role="status"></p>
+      </figure>
+    </section>
+
+    <section class="section" id="features">
+      <div class="section-head" data-reveal>
+        <h2>Feels like home on the other&nbsp;screen.</h2>
+        <p>fruit-dock starts from the Dock you already have, then lets you make it your own.</p>
+      </div>
+
+      <div class="cards">
+        <article class="card card-wide" data-reveal>
+          <div class="card-text">
+            <h3>Your apps, already there.</h3>
+            <p>On first launch it copies the pinned apps from your Dock. From then on the arrangement is yours: keep or remove apps with a right-click, or import from the Dock again without losing what you added.</p>
+          </div>
+          <div class="strip" aria-hidden="true">
+            <div class="bar">
+              <span class="group running"><svg class="tile" viewBox="0 0 40 40"><use href="#i-files"/></svg><svg class="tile" viewBox="0 0 40 40"><use href="#i-globe"/></svg><svg class="tile" viewBox="0 0 40 40"><use href="#i-mail"/></svg><svg class="tile" viewBox="0 0 40 40"><use href="#i-notes"/></svg></span>
+              <span class="group"><svg class="tile" viewBox="0 0 40 40"><use href="#i-photo"/></svg><svg class="tile" viewBox="0 0 40 40"><use href="#i-music"/></svg></span>
+              <span class="group ruled"><svg class="tile" viewBox="0 0 40 40"><use href="#i-code"/></svg><svg class="tile" viewBox="0 0 40 40"><use href="#i-chart"/></svg></span>
+              <span class="group ruled"><svg class="tile" viewBox="0 0 40 40"><use href="#i-folder"/></svg><svg class="tile" viewBox="0 0 40 40"><use href="#i-window"/></svg><svg class="tile" viewBox="0 0 40 40"><use href="#i-bin"/></svg></span>
+            </div>
+          </div>
+          <ul class="anatomy">
+            <li><h4>Running indicators</h4><p>A dot marks what is open. Running apps you haven’t pinned can join the row.</p></li>
+            <li><h4>Recent apps</h4><p>A section of their own, shown or hidden from the menu.</p></li>
+            <li><h4>Folders</h4><p>The folders in your Dock appear here too. Click one to open it.</p></li>
+            <li><h4>Minimised windows</h4><p>Click to bring one back. Needs the optional Accessibility permission.</p></li>
+          </ul>
+        </article>
+
+        <article class="card" data-reveal>
+          <div class="card-text">
+            <h3>Magnification, if you like it.</h3>
+            <p>Icons can grow under the pointer. fruit-dock picks this up from your Dock’s own setting on first launch.</p>
+          </div>
+          <div class="magnify">
+            <div class="strip strip-tall" aria-hidden="true">
+              <div class="bar bar-magnify"><svg class="tile" viewBox="0 0 40 40"><use href="#i-files"/></svg><svg class="tile" viewBox="0 0 40 40"><use href="#i-globe"/></svg><svg class="tile" viewBox="0 0 40 40"><use href="#i-mail"/></svg><svg class="tile" viewBox="0 0 40 40"><use href="#i-notes"/></svg><svg class="tile" viewBox="0 0 40 40"><use href="#i-photo"/></svg><svg class="tile" viewBox="0 0 40 40"><use href="#i-music"/></svg></div>
+            </div>
+            <label class="switch"><input type="checkbox" role="switch" checked><span class="track"></span>Magnify these icons</label>
+          </div>
+        </article>
+
+        <article class="card" data-reveal>
+          <div class="card-text">
+            <h3>Any edge you want.</h3>
+            <p>Bottom, left, right or top. Choose a position from the menu bar and your docks follow.</p>
+          </div>
+          <div class="edges">
+            <div class="mini" aria-hidden="true"><div class="mini-dock"><i></i><i></i><i></i><i></i><i></i></div></div>
+            <fieldset class="segmented">
+              <legend class="visually-hidden">Dock position in this illustration</legend>
+              <div class="segments">
+                <span><input type="radio" name="edge" id="edge-bottom" checked><label for="edge-bottom">Bottom</label></span>
+                <span><input type="radio" name="edge" id="edge-left"><label for="edge-left">Left</label></span>
+                <span><input type="radio" name="edge" id="edge-right"><label for="edge-right">Right</label></span>
+                <span><input type="radio" name="edge" id="edge-top"><label for="edge-top">Top</label></span>
+              </div>
+            </fieldset>
+          </div>
+        </article>
+
+        <article class="card" data-reveal>
+          <div class="card-text">
+            <h3>On here. Off there.</h3>
+            <p>Turn each display on or off separately. A newly connected display gets a dock unless you say otherwise.</p>
+          </div>
+          <div class="menu-stage" aria-hidden="true">
+            <div class="menu">
+              <p>Show dock on</p>
+              <ul><li class="on">Desk display</li><li class="on">Built-in display</li><li>Projector</li></ul>
+            </div>
+          </div>
+        </article>
+
+        <article class="card" data-reveal>
+          <div class="card-text">
+            <h3>Every app, one menu away.</h3>
+            <p>Browse everything you have installed, filed by first letter, straight from the menu bar.</p>
+          </div>
+          <div class="menu-stage" aria-hidden="true">
+            <div class="menu menu-letters"><ul><li>M</li><li class="open">N</li><li>P</li><li>R</li></ul></div>
+            <div class="menu menu-apps"><ul><li><svg class="tile" viewBox="0 0 40 40"><use href="#i-mail"/></svg>Newsletter</li><li><svg class="tile" viewBox="0 0 40 40"><use href="#i-notes"/></svg>Notebook</li><li><svg class="tile" viewBox="0 0 40 40"><use href="#i-chart"/></svg>Number pad</li></ul></div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="section split" data-reveal>
+      <div>
+        <h2>Aims for the display you&nbsp;clicked.</h2>
+        <p class="big">Click an app in a dock and fruit-dock tries to bring its window to that display.</p>
+      </div>
+      <div class="prose">
+        <p>This is best effort, not a promise. It needs Accessibility permission, some apps decline to be moved, and full-screen windows stay put. It also hasn’t been confirmed on real hardware yet.</p>
+        <p>When a window can’t be moved, the app still opens. macOS just chooses where.</p>
+      </div>
+    </section>
+
+    <section class="section" id="accessibility">
+      <div class="section-head" data-reveal>
+        <h2>Respects the settings you&nbsp;rely&nbsp;on.</h2>
+        <p>Change one in System Settings and fruit-dock follows while it’s running.</p>
+      </div>
+      <ul class="respects" data-reveal>
+        <li>
+          <div class="swatch swatch-transparency" aria-hidden="true"><span></span></div>
+          <h3>Reduce Transparency</h3><p>The dock’s background turns solid.</p>
+        </li>
+        <li>
+          <div class="swatch swatch-motion" aria-hidden="true"><span></span></div>
+          <h3>Reduce Motion</h3><p>Transitions are cut back.</p>
+        </li>
+        <li>
+          <div class="swatch swatch-contrast" aria-hidden="true"><span></span></div>
+          <h3>Increase Contrast</h3><p>Borders become clear and strong.</p>
+        </li>
+      </ul>
+    </section>
+
+    <section class="section" id="privacy">
+      <div class="privacy" data-reveal>
+        <h2>Nothing leaves your&nbsp;Mac.</h2>
+        <dl>
+          <div><dt>Network access</dt><dd>None. fruit-dock makes no connections.</dd></div>
+          <div><dt>Telemetry</dt><dd>None. Nothing is measured or reported.</dd></div>
+          <div><dt>Permissions</dt><dd>One, and it’s optional. Accessibility lets apps open on the display you clicked and shows your minimised windows. Everything else works without it.</dd></div>
+          <div><dt>Your Dock’s settings</dt><dd>Read, never changed.</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="section split" id="build">
+      <div data-reveal>
+        <h2>Build it yourself.</h2>
+        <p class="big">There’s no download yet. Three commands take you from source to a dock.</p>
+        <h3>What you need</h3>
+        <ul class="needs">
+          <li>macOS 15 or later</li>
+          <li>Xcode with Swift 6</li>
+        </ul>
+      </div>
+      <div data-reveal>
+        <div class="terminal">
+          <div class="terminal-head"><span>Terminal</span><button type="button" id="copy" hidden>Copy commands</button></div>
+          <pre tabindex="0" aria-label="Build commands"><code id="commands">git clone https://github.com/izaakwhite/fruit-dock.git
+cd fruit-dock
+./Scripts/run.sh</code></pre>
+        </div>
+        <p class="after">The script builds, signs and opens the app. Look for the dock icon in your menu bar, and quit from the same menu. No Apple developer account is needed.</p>
+      </div>
+    </section>
+
+    <section class="section faq" id="faq">
+      <h2 data-reveal>Questions.</h2>
+      <div data-reveal>
+        <details>
+          <summary>Does it replace Apple’s Dock?</summary>
+          <p>No. Apple’s Dock keeps running as it always has. By default fruit-dock stays off whichever display the Dock is on. If you’d rather have it on every display, including that one, there’s a setting for it.</p>
+        </details>
+        <details>
+          <summary>How finished is it?</summary>
+          <p>It’s in early development. Expect rough edges, and expect things to change. The <a href="https://github.com/izaakwhite/fruit-dock/blob/main/BACKLOG.md">backlog</a> lists open concerns, including what has and hasn’t been tested on real hardware.</p>
+        </details>
+        <details>
+          <summary>Why isn’t there a download?</summary>
+          <p>Sharing a ready-made Mac app without security warnings takes a paid Apple Developer membership, which this project doesn’t have. An app you build on your own Mac doesn’t run into that.</p>
+        </details>
+        <details>
+          <summary>Do I have to grant Accessibility?</summary>
+          <p>No. Without it, apps still launch and switch, but macOS chooses the display and minimised windows don’t appear in the dock.</p>
+        </details>
+        <details>
+          <summary>I granted it, then rebuilt, and it stopped working. Why?</summary>
+          <p>Without a signing certificate, each changed build looks like a new app to macOS, so the permission no longer applies. Remove fruit-dock from the Accessibility list and add it again, or follow the <a href="https://github.com/izaakwhite/fruit-dock#code-signing">code signing notes</a> to set up a free certificate that keeps it.</p>
+        </details>
+        <details>
+          <summary>What does the licence allow?</summary>
+          <p>fruit-dock is under the GNU General Public License, version 3. You can use, study, change and share it. If you distribute a build, its source has to come with it under the same terms.</p>
+        </details>
+      </div>
+    </section>
+
+    <section class="closing" data-reveal>
+      <svg viewBox="0 0 32 32" aria-hidden="true"><use href="#mark"/></svg>
+      <h2>Free, and yours to change.</h2>
+      <p>Read the code, report a problem, or help build what’s next. Licensed under <a href="https://github.com/izaakwhite/fruit-dock/blob/main/LICENSE">GPLv3</a>.</p>
+      <p class="actions"><a class="button" href="https://github.com/izaakwhite/fruit-dock">View on GitHub</a></p>
+    </section>
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+      <p>fruit-dock is an independent project. It is not affiliated with or endorsed by Apple Inc. macOS is a trademark of Apple Inc., registered in the U.S. and other countries and regions.</p>
+      <ul>
+        <li><a href="#features">Features</a></li>
+        <li><a href="#privacy">Privacy</a></li>
+        <li><a href="#build">Build</a></li>
+        <li><a href="#faq">FAQ</a></li>
+        <li><a href="https://github.com/izaakwhite/fruit-dock/issues">Issues</a></li>
+        <li><a href="https://github.com/izaakwhite/fruit-dock/blob/main/LICENSE">Licence</a></li>
+      </ul>
+    </div>
+  </footer>
+</body>
+</html>
