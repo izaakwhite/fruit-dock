@@ -104,7 +104,9 @@ final class WindowPlacer {
         for pid in pids {
             guard let windows = windows(of: AXUIElementCreateApplication(pid)) else { continue }
             results[pid] = minimizedTitles(of: windows).enumerated().compactMap { index, title in
-                title.map { MinimizedWindow(title: $0, index: index) }
+                title.map {
+                    MinimizedWindow(title: $0, index: index, frame: frame(of: windows[index]))
+                }
             }
         }
         return results
@@ -116,6 +118,39 @@ final class WindowPlacer {
             guard boolValue(window, kAXMinimizedAttribute) == true else { return nil }
             return stringValue(window, kAXTitleAttribute) ?? ""
         }
+    }
+
+    private nonisolated static func frame(of window: AXUIElement) -> ScreenRect? {
+        guard let origin = position(of: window), let size = size(of: window) else { return nil }
+        return ScreenRect(origin: ScreenPoint(origin), size: ScreenSize(size))
+    }
+
+    /// An application's titled windows. Untitled ones are palettes and helpers,
+    /// which a menu has nothing to call.
+    func openWindows(pid: pid_t) -> [OpenWindow] {
+        let app = AXUIElementCreateApplication(pid)
+        guard permission.isGranted, let windows = Self.windows(of: app) else { return [] }
+        let main = elementValue(of: app, kAXMainWindowAttribute)
+
+        return windows.enumerated().compactMap { index, window in
+            guard let title = Self.stringValue(window, kAXTitleAttribute), !title.isEmpty
+            else { return nil }
+            return OpenWindow(
+                title: title, index: index,
+                isMain: main.map { CFEqual(window, $0) } ?? false,
+                isMinimized: Self.boolValue(window, kAXMinimizedAttribute) ?? false)
+        }
+    }
+
+    /// Puts one window in front of the application's others.
+    func raise(_ window: OpenWindow, pid: pid_t) {
+        guard permission.isGranted,
+              let windows = Self.windows(of: AXUIElementCreateApplication(pid)),
+              let index = WindowPlacementRules.windowToRestore(
+                matching: MinimizedWindow(title: window.title, index: window.index),
+                among: windows.map { Self.stringValue($0, kAXTitleAttribute) })
+        else { return }
+        AXUIElementPerformAction(windows[index], kAXRaiseAction as CFString)
     }
 
     /// Un-minimises one specific window.
@@ -238,7 +273,7 @@ final class WindowPlacer {
     }
 
     private func move(_ window: AXUIElement, onto screen: NSScreen) -> Bool {
-        guard let size = size(of: window) else { return false }
+        guard let size = Self.size(of: window) else { return false }
 
         // Both coordinate systems are anchored to the primary display — the
         // one with the menu bar, which AppKit guarantees is first.
@@ -246,7 +281,7 @@ final class WindowPlacer {
         let displayInAX = WindowGeometry.accessibilityRect(
             forCocoaRect: ScreenRect(screen.frame), primaryDisplayHeight: primaryHeight)
 
-        if let current = position(of: window) {
+        if let current = Self.position(of: window) {
             let windowInAX = ScreenRect(origin: ScreenPoint(current), size: ScreenSize(size))
             // Already there. Writing the position anyway would drag a window
             // the user had arranged into the middle of the same screen.
@@ -320,11 +355,11 @@ final class WindowPlacer {
         return settable.boolValue
     }
 
-    private func size(of window: AXUIElement) -> CGSize? {
+    private nonisolated static func size(of window: AXUIElement) -> CGSize? {
         axValue(window, kAXSizeAttribute, as: .cgSize) { AXValueGetValue($0, .cgSize, &$1) }
     }
 
-    private func position(of window: AXUIElement) -> CGPoint? {
+    private nonisolated static func position(of window: AXUIElement) -> CGPoint? {
         axValue(window, kAXPositionAttribute, as: .cgPoint) { AXValueGetValue($0, .cgPoint, &$1) }
     }
 
@@ -334,7 +369,7 @@ final class WindowPlacer {
     /// forced cast to `AXValue` traps if an application ever answers with
     /// something else, and taking down the dock because another app returned
     /// an odd attribute would be a poor trade for an optional feature.
-    private func axValue<T>(
+    private nonisolated static func axValue<T>(
         _ target: AXUIElement,
         _ attribute: String,
         as type: AXValueType,

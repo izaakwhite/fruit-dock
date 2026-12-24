@@ -81,6 +81,12 @@ final class FakeApplicationProvider: ApplicationProviding {
         openedFolders.append(path)
     }
 
+    var windows: [OpenWindow] = []
+    private(set) var raised: [OpenWindow] = []
+
+    func openWindows(of application: ApplicationInfo) -> [OpenWindow] { windows }
+    func raise(_ window: OpenWindow, of application: ApplicationInfo) { raised.append(window) }
+
     func restore(_ window: WindowTile) {
         restored.append(window)
         // The real provider's window leaves the dock once restored, and the
@@ -197,6 +203,10 @@ final class FakePresenter: DockPresenting {
         renderedElements = elements
         renderCount += 1
     }
+
+    private(set) var showsWindowPreviews: Bool?
+
+    func setShowsWindowPreviews(_ shows: Bool) { showsWindowPreviews = shows }
 
     func refreshAppearance() {
         appearanceRefreshCount += 1

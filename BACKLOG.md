@@ -350,14 +350,13 @@ The goal is now a dock indistinguishable from Apple's. Size, gaps, corner radius
 
 | Apple's Dock | fruit-dock | What it needs |
 |---|---|---|
-| Minimised windows show a live preview | A dimmed app icon | Screen Recording permission, or the private SPI ruled out in B8 — a decision |
 | A stack tile shows its top item, and opens as a fan, grid or list | The folder's icon, opening in Finder | Reading the folder, which prompts for access to Downloads |
-| Unread badges | None | Possibly the Dock's own Accessibility tree; unproven |
-| Icons bounce while an app launches | Nothing | Room above the bar, as magnification has |
-| Calendar's icon shows today's date | A fixed icon | Drawing it, as the live tile is a private plug-in |
 | Drag to reorder, add or remove; files can be dropped on icons | None | Drag and drop throughout |
 | Auto-hide | None | FR-2.3 |
-| Menus list open windows and offer Open at Login and Show All Windows | Options, Hide, Quit or Open | Accessibility for the window list |
+| Menus offer Open at Login and Show All Windows | Neither | No public API for either |
+| A minimised window's picture updates | Taken once, when it is minimised | Repeated capture; probably not worth its cost |
+
+**Added 2026-12-24, not yet seen running:** unread badges, read from the Dock's own Accessibility tree every three seconds while a dock is on screen (a second deliberate poll, after T10); the launch bounce, whose height and speed are by eye; Calendar's date; and window lists in menus. Previews of minimised windows are opt-in behind Screen Recording. Their capture was run against a real minimised window, but not from the signed app, whose own permission is still to be granted.
 
 The timing of the label and of magnification arriving and leaving has not been measured (issue #3).
 

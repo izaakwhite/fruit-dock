@@ -82,6 +82,7 @@ public final class DockCoordinator {
     }
 
     public func start() {
+        presenter.setShowsWindowPreviews(configuration.showsWindowPreviews)
         displayProvider.onDisplayChange { [weak self] in
             self?.refreshDisplays()
         }
@@ -237,6 +238,13 @@ public final class DockCoordinator {
         refreshContents()
     }
 
+    public func setShowsWindowPreviews(_ shows: Bool) {
+        configuration.showsWindowPreviews = shows
+        store.save(configuration)
+        presenter.setShowsWindowPreviews(shows)
+        refreshContents()
+    }
+
     public func setAvoidsSystemDockDisplay(_ avoids: Bool) {
         configuration.avoidsSystemDockDisplay = avoids
         store.save(configuration)
@@ -284,6 +292,16 @@ extension DockCoordinator: DockActionHandling {
 
     public func open(_ folder: DockFolder) {
         applicationProvider.open(folderAtPath: folder.path)
+    }
+
+    public func openWindows(of application: ApplicationInfo) -> [OpenWindow] {
+        applicationProvider.openWindows(of: application)
+    }
+
+    public func raise(_ window: OpenWindow, of application: ApplicationInfo) {
+        applicationProvider.raise(window, of: application)
+        // It may have been minimised, which nothing announces.
+        refreshContents()
     }
 
     public func restore(_ window: WindowTile) {

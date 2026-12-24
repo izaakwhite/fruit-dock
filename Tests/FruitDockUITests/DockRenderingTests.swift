@@ -21,6 +21,8 @@ struct DockRenderingTests {
         func openTrash() {}
         func open(_ folder: DockFolder) {}
         func restore(_ window: WindowTile) {}
+        func openWindows(of application: ApplicationInfo) -> [OpenWindow] { [] }
+        func raise(_ window: OpenWindow, of application: ApplicationInfo) {}
     }
 
     struct Dock {
@@ -149,6 +151,58 @@ struct DockRenderingTests {
 
         #expect(icon.frame == resting)
         #expect(icon.layer.map { CATransform3DIsIdentity($0.transform) } ?? true)
+    }
+
+    @Test("A minimised window shows its picture, and the dimmed icon without one")
+    func previewFallsBackToIcon() throws {
+        let window = WindowTile(
+            title: "Report", application: ApplicationInfo(
+                bundleIdentifier: "app", name: "App",
+                path: "/System/Library/CoreServices/Finder.app"),
+            processIdentifier: 1, windowIndex: 0)
+        let bar = DockBarView(edge: .bottom)
+        bar.update(elements: [.minimizedWindow(window)], iconSize: 48)
+        let tile = try #require(
+            bar.subviews.compactMap { $0 as? NSStackView }.first?.arrangedSubviews.first)
+        let image = try #require(tile.subviews.compactMap { $0 as? NSImageView }.first)
+
+        /// Whether the middle of the tile is the picture's solid green.
+        func showsPicture() throws -> Bool {
+            let icon = try #require(image.image)
+            let bitmap = try #require(NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 64, bitsPerSample: 8,
+                samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+            icon.draw(in: NSRect(x: 0, y: 0, width: 64, height: 64))
+            NSGraphicsContext.restoreGraphicsState()
+            let pixel = try #require(bitmap.colorAt(x: 32, y: 32))
+            return pixel.greenComponent > 0.9 && pixel.redComponent < 0.1
+        }
+        #expect(try !showsPicture())
+
+        let picture = NSImage(size: NSSize(width: 160, height: 100), flipped: false) { rect in
+            NSColor(srgbRed: 0, green: 1, blue: 0, alpha: 1).setFill()
+            rect.fill()
+            return true
+        }
+        bar.artwork.preview = { $0 == window ? picture : nil }
+        bar.refreshArtwork()
+        #expect(try showsPicture())
+
+        bar.artwork.preview = { _ in nil }
+        bar.refreshArtwork()
+        #expect(try !showsPicture())
+    }
+
+    @Test("A badge is read out with the app it belongs to")
+    func badgesAreAccessible() throws {
+        let dock = dock(.bottom)
+        dock.bar.artwork.badge = { $0.name == "App 0" ? "31" : nil }
+        dock.bar.refreshArtwork()
+        #expect(dock.tiles[0].accessibilityValue() as? String == "Running, 31")
+        #expect(dock.tiles[1].accessibilityValue() as? String == "Running")
     }
 
     @Test("Finder offers neither Quit nor Remove, as in Apple's Dock")

@@ -61,6 +61,12 @@ public struct DockConfiguration: Codable, Equatable, Sendable {
     /// in the displays it is absent from gives every screen exactly one dock.
     public var avoidsSystemDockDisplay: Bool
 
+    /// Whether minimised windows are drawn as pictures of themselves.
+    ///
+    /// Off until asked for: it needs Screen Recording, which lets an app see
+    /// everything on screen, and nobody should be asked for that by surprise.
+    public var showsWindowPreviews: Bool
+
     public init(
         schemaVersion: Int = DockConfiguration.currentSchemaVersion,
         disabledDisplays: Set<DisplayID> = [],
@@ -71,7 +77,8 @@ public struct DockConfiguration: Codable, Equatable, Sendable {
         pinnedItems: [DockItem] = [],
         showsRunningApps: Bool = true,
         showsRecentApps: Bool = false,
-        avoidsSystemDockDisplay: Bool = true
+        avoidsSystemDockDisplay: Bool = true,
+        showsWindowPreviews: Bool = false
     ) {
         self.schemaVersion = schemaVersion
         self.disabledDisplays = disabledDisplays
@@ -83,6 +90,7 @@ public struct DockConfiguration: Codable, Equatable, Sendable {
         self.showsRunningApps = showsRunningApps
         self.showsRecentApps = showsRecentApps
         self.avoidsSystemDockDisplay = avoidsSystemDockDisplay
+        self.showsWindowPreviews = showsWindowPreviews
     }
 
     /// Sane fallback when nothing has been persisted, or when persisted data
@@ -148,6 +156,7 @@ public struct DockConfiguration: Codable, Equatable, Sendable {
         showsRecentApps = value(.showsRecentApps, or: fallback.showsRecentApps)
         avoidsSystemDockDisplay = value(
             .avoidsSystemDockDisplay, or: fallback.avoidsSystemDockDisplay)
+        showsWindowPreviews = value(.showsWindowPreviews, or: fallback.showsWindowPreviews)
     }
 }
 

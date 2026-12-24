@@ -12,6 +12,7 @@ enum SystemSettings {
     /// Panes the dock ever needs to send someone to.
     enum Pane {
         case accessibilityPrivacy
+        case screenRecordingPrivacy
         case dock
         case displays
         case accessibilityDisplay
@@ -26,6 +27,8 @@ enum SystemSettings {
             return switch self {
             case .accessibilityPrivacy:
                 URL(string: base + "com.apple.preference.security?Privacy_Accessibility")
+            case .screenRecordingPrivacy:
+                URL(string: base + "com.apple.preference.security?Privacy_ScreenCapture")
             case .accessibilityDisplay:
                 URL(string: base + "com.apple.preference.universalaccess?Seeing_Display")
             case .dock:

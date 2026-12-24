@@ -3,7 +3,7 @@
 /// Apple's Dock keeps these to the right of the last separator, alongside
 /// folders, because they are not applications: there is nothing to launch and
 /// nothing to quit, only a window to bring back.
-public struct WindowTile: Equatable, Sendable, Identifiable {
+public struct WindowTile: Hashable, Sendable, Identifiable {
     /// The window's own title, shown on hover.
     public var title: String
 
@@ -19,6 +19,9 @@ public struct WindowTile: Equatable, Sendable, Identifiable {
     /// found again when the tile is clicked.
     public var windowIndex: Int
 
+    /// See `MinimizedWindow.frame`.
+    public var frame: ScreenRect?
+
     public var id: String {
         "\(processIdentifier):\(windowIndex)"
     }
@@ -27,12 +30,14 @@ public struct WindowTile: Equatable, Sendable, Identifiable {
         title: String,
         application: ApplicationInfo,
         processIdentifier: Int32,
-        windowIndex: Int
+        windowIndex: Int,
+        frame: ScreenRect? = nil
     ) {
         self.title = title
         self.application = application
         self.processIdentifier = processIdentifier
         self.windowIndex = windowIndex
+        self.frame = frame
     }
 
     /// What the hover label shows.

@@ -28,6 +28,14 @@ final class DockBarView: NSView {
     /// window, or nil when nothing is hovered.
     var onHover: ((String, NSRect)?) -> Void = { _ in }
 
+    /// What is drawn on tiles but is not part of the dock's contents, because
+    /// it arrives or changes on its own.
+    struct Artwork {
+        var preview: @MainActor (WindowTile) -> NSImage? = { _ in nil }
+        var badge: @MainActor (ApplicationInfo) -> String? = { _ in nil }
+    }
+    var artwork = Artwork()
+
     private var elements: [DockElement] = []
     private let stack = NSStackView()
     private let edge: DockEdge
@@ -165,10 +173,11 @@ final class DockBarView: NSView {
     static func headroom(
         tileCount: Int, iconSize: CGFloat, maximum: CGFloat
     ) -> (along: CGFloat, across: CGFloat) {
-        guard maximum > 1 else { return (0, 0) }
+        let bounce = iconSize * IconView.bounceHeight
+        guard maximum > 1 else { return (0, bounce.rounded(.up)) }
         let along = DockMagnification.maximumGrowth(
             tileCount: tileCount, tileSize: iconSize, maximum: maximum)
-        return (along.rounded(.up), (iconSize * (maximum - 1)).rounded(.up))
+        return (along.rounded(.up), max(iconSize * (maximum - 1), bounce).rounded(.up))
     }
 
     override func updateTrackingAreas() {
@@ -356,6 +365,31 @@ final class DockBarView: NSView {
         if cursor != nil { applyMagnification() }
     }
 
+    func refreshArtwork() {
+        for (element, slot) in zip(elements, slots) {
+            guard let tile = slot.icon else { continue }
+            switch element {
+            case .minimizedWindow(let window):
+                tile.setIcon(icon(for: window), label: window.label)
+            case .app(let entry):
+                tile.badge = artwork.badge(entry.application)
+                if entry.id == Self.calendarBundleIdentifier {
+                    tile.setIcon(Self.icon(for: entry.application), label: tile.label)
+                }
+            case .folder, .separator, .trash:
+                break
+            }
+        }
+    }
+
+    private static let calendarBundleIdentifier = "com.apple.iCal"
+
+    private static func icon(for application: ApplicationInfo) -> NSImage {
+        application.bundleIdentifier == calendarBundleIdentifier
+            ? DockArtwork.calendar(showing: .now)
+            : NSWorkspace.shared.icon(forFile: application.path)
+    }
+
     private func refreshTrash(force: Bool = false) {
         guard let trashTile else { return }
         let isFull = Self.trashHasContents
@@ -413,13 +447,8 @@ final class DockBarView: NSView {
             view = icon
 
         case .minimizedWindow(let window):
-            // The application's icon rather than a thumbnail of the window.
-            // Apple draws a live preview, which needs either the private SPI
-            // this project rules out (B8) or Screen Recording consent — a
-            // second permission, for decoration. Badged so the tile does not
-            // read as a duplicate of the app's own.
             let icon = IconView(
-                icon: Self.minimizedIcon(for: window),
+                icon: self.icon(for: window),
                 label: window.label,
                 isRunning: false,
                 edge: edge
@@ -431,16 +460,24 @@ final class DockBarView: NSView {
         case .app(let entry):
             let application = entry.application
             let icon = IconView(
-                icon: NSWorkspace.shared.icon(forFile: application.path),
+                icon: Self.icon(for: application),
                 label: application.name,
                 isRunning: entry.isRunning,
                 edge: edge
             )
-            icon.onActivate = { [weak self] in
+            icon.badge = artwork.badge(application)
+            icon.onActivate = { [weak self, weak icon] in
+                if !entry.isRunning { icon?.bounce() }
                 self?.actionHandler?.activate(application, on: self?.displayID)
             }
             icon.onReveal = { [weak self] in self?.actionHandler?.revealInFinder(application) }
             if entry.isRunning {
+                icon.windows = { [weak self] in
+                    self?.actionHandler?.openWindows(of: application) ?? []
+                }
+                icon.onRaise = { [weak self] in
+                    self?.actionHandler?.raise($0, of: application)
+                }
                 icon.onHide = { [weak self] in self?.actionHandler?.hide(application) }
             }
             // Finder is always on the dock and always running, so Apple's Dock
@@ -550,7 +587,15 @@ final class DockBarView: NSView {
     private static let dockResources =
         "/System/Library/CoreServices/Dock.app/Contents/Resources"
 
-    /// A minimised window's tile: the application's icon, dimmed.
+    /// The window's picture when the user has asked for them and one could be
+    /// taken, and otherwise the dimmed icon.
+    private func icon(for window: WindowTile) -> NSImage {
+        guard let preview = artwork.preview(window) else { return Self.minimizedIcon(for: window) }
+        return DockArtwork.minimizedWindow(
+            preview, icon: NSWorkspace.shared.icon(forFile: window.application.path))
+    }
+
+    /// A minimised window's tile without a picture: the app's icon, dimmed.
     ///
     /// Dimmed rather than badged, because at dock size a badge on an icon that
     /// is already small is unreadable. What it has to convey is "this one is
@@ -601,9 +646,24 @@ private final class IconView: NSView {
     var onQuit: (() -> Void)?
     var onHide: (() -> Void)?
     var onReveal: (() -> Void)?
+    /// Asked for only when the menu opens: it interrogates the application.
+    var windows: () -> [OpenWindow] = { [] }
+    var onRaise: ((OpenWindow) -> Void)?
     var onTogglePin: (() -> Void)?
     var onHoverChange: ((Bool) -> Void)?
     var isCurrentlyPinned = false
+
+    private let badgeView = BadgeView()
+    var badge: String? {
+        get { badgeView.label }
+        set {
+            badgeView.label = newValue
+            updateAccessibilityValue()
+        }
+    }
+
+    /// How far a launching icon bounces, relative to its size. By eye.
+    static let bounceHeight: CGFloat = 0.6
 
     private let imageView = NSImageView()
     private var isHovered = false {
@@ -665,7 +725,46 @@ private final class IconView: NSView {
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel(label)
-        if isRunning { setAccessibilityValue("Running") }
+        updateAccessibilityValue()
+
+        badgeView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(badgeView)
+        NSLayoutConstraint.activate([
+            badgeView.leadingAnchor.constraint(equalTo: imageView.leadingAnchor),
+            badgeView.trailingAnchor.constraint(equalTo: imageView.trailingAnchor),
+            badgeView.topAnchor.constraint(equalTo: imageView.topAnchor),
+            badgeView.bottomAnchor.constraint(equalTo: imageView.bottomAnchor),
+        ])
+    }
+
+    private func updateAccessibilityValue() {
+        let parts = [isRunning ? "Running" : nil, badge].compactMap { $0 }
+        setAccessibilityValue(parts.isEmpty ? nil : parts.joined(separator: ", "))
+    }
+
+    /// Bounces until the app is running, which replaces this tile, or until it
+    /// has clearly not started.
+    func bounce() {
+        let dock = UserDefaults(suiteName: SystemDockPreferences.defaultsSuiteName)
+        // "Animate opening applications" in System Settings; on unless set.
+        guard !SystemAppearance.reducesMotion,
+              dock?.object(forKey: "launchanim") as? Bool ?? true, let layer
+        else { return }
+
+        let height = imageView.frame.height * Self.bounceHeight
+        let animation = CABasicAnimation(
+            keyPath: edge.isVertical ? "transform.translation.x" : "transform.translation.y")
+        animation.fromValue = 0
+        // Away from the screen edge.
+        animation.toValue = switch edge {
+        case .bottom, .left: height
+        case .top, .right: -height
+        }
+        animation.duration = 0.35
+        animation.autoreverses = true
+        animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        animation.repeatCount = 15
+        layer.add(animation, forKey: "bounce")
     }
 
     func setIcon(_ icon: NSImage, label: String) {
@@ -760,7 +859,21 @@ private final class IconView: NSView {
             return item
         }
 
-        // Apple's order: options first, then what acts on the app itself.
+        // Apple's order: the app's windows, options, then the app itself.
+        let windows = windows()
+        for window in windows {
+            let entry = item(window.title, #selector(raiseWindow(_:)))
+            entry.representedObject = window
+            if window.isMinimized {
+                entry.state = .mixed
+                entry.mixedStateImage = NSImage(
+                    systemSymbolName: "diamond.fill", accessibilityDescription: "minimised")
+            } else {
+                entry.state = window.isMain ? .on : .off
+            }
+            menu.addItem(entry)
+        }
+        if !windows.isEmpty { menu.addItem(.separator()) }
         if onReveal != nil {
             let options = NSMenu()
             if onTogglePin != nil {
@@ -779,6 +892,9 @@ private final class IconView: NSView {
         return menu.items.isEmpty ? nil : menu
     }
 
+    @objc private func raiseWindow(_ sender: NSMenuItem) {
+        (sender.representedObject as? OpenWindow).map { onRaise?($0) }
+    }
     @objc private func open() { onActivate?() }
     @objc private func reveal() { onReveal?() }
     @objc private func hideApp() { onHide?() }

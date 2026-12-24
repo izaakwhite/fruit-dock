@@ -130,4 +130,10 @@ struct ConfigurationMigrationTests {
         #expect(config.iconSize == 64)
         #expect(config.pinnedItems.map(\.bundleIdentifier) == ["a", "b"])
     }
+
+    @Test("Settings saved before previews existed leave them off")
+    func previewsDefaultOff() throws {
+        #expect(try !decode(#"{"iconSize": 64}"#).showsWindowPreviews)
+        #expect(try decode(#"{"showsWindowPreviews": true}"#).showsWindowPreviews)
+    }
 }

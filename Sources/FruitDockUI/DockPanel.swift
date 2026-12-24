@@ -32,6 +32,13 @@ final class DockPanel: NSPanel {
         didSet { bar.actionHandler = actionHandler }
     }
 
+    var artwork: DockBarView.Artwork {
+        get { bar.artwork }
+        set { bar.artwork = newValue }
+    }
+
+    func refreshArtwork() { bar.refreshArtwork() }
+
     /// Gap between the dock and the screen edge it sits against.
     private static let margin = CGFloat(DockLayout.defaultMargin)
 
@@ -103,15 +110,7 @@ final class DockPanel: NSPanel {
     // MARK: - Appearance
 
     private func makeContentView() -> NSView {
-        // By the setting, not by whether tiles would grow right now: that
-        // depends on how crowded the dock is, which changes while it is open.
-        guard magnifies else {
-            let container = makeBackgroundView(embedding: bar)
-            background = container
-            return container
-        }
-
-        // Magnified tiles rise out of the dock, and every material clips what
+        // Magnified and bouncing tiles rise out of the dock, and every material clips what
         // it contains. So here the bar sits in front of its background rather
         // than inside it, in a window with room to grow into.
         let root = NSView()

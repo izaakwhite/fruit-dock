@@ -207,7 +207,8 @@ final class SystemApplicationProvider: ApplicationProviding {
                     title: found.title,
                     application: application.info,
                     processIdentifier: application.pid,
-                    windowIndex: found.index
+                    windowIndex: found.index,
+                    frame: found.frame
                 )
             }
         }
@@ -230,6 +231,23 @@ final class SystemApplicationProvider: ApplicationProviding {
         // Activated as well as restored: a window that returns behind whatever
         // the user was looking at reads as the click having failed.
         NSRunningApplication(processIdentifier: pid)?.activate()
+    }
+
+    func openWindows(of application: ApplicationInfo) -> [OpenWindow] {
+        guard let running = runningApplication(for: application.bundleIdentifier) else { return [] }
+        return placer.openWindows(pid: running.processIdentifier)
+    }
+
+    func raise(_ window: OpenWindow, of application: ApplicationInfo) {
+        guard let running = runningApplication(for: application.bundleIdentifier) else { return }
+        guard !window.isMinimized else {
+            restore(WindowTile(
+                title: window.title, application: application,
+                processIdentifier: running.processIdentifier, windowIndex: window.index))
+            return
+        }
+        placer.raise(window, pid: running.processIdentifier)
+        running.activate()
     }
 
     func openTrash() {

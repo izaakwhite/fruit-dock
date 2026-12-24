@@ -18,6 +18,30 @@ final class PanelPresenter: DockPresenting {
     private var displays: [DisplayID: DisplayInfo] = [:]
     private var configuration: DockConfiguration = .default
 
+    private let previews = WindowPreviews()
+    private let badges = DockBadges()
+    private var dayObserver: NSObjectProtocol?
+
+    init() {
+        previews.onChange = { [weak self] in self?.refreshArtwork() }
+        badges.onChange = { [weak self] in self?.refreshArtwork() }
+        dayObserver = NotificationCenter.default.addObserver(
+            forName: .NSCalendarDayChanged, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshArtwork() }
+        }
+    }
+
+    /// Redraws what can change without the dock's contents changing.
+    private func refreshArtwork() {
+        for panel in panels.values { panel.refreshArtwork() }
+    }
+
+    func setShowsWindowPreviews(_ shows: Bool) {
+        previews.isEnabled = shows
+        refreshArtwork()
+    }
+
     var presentedDisplays: Set<DisplayID> { Set(panels.keys) }
 
     func present(on display: DisplayInfo, configuration: DockConfiguration) {
@@ -31,6 +55,9 @@ final class PanelPresenter: DockPresenting {
 
         let panel = DockPanel(display: display, screen: screen, configuration: configuration)
         panel.actionHandler = actionHandler
+        panel.artwork = DockBarView.Artwork(
+            preview: { [previews] in previews.image(for: $0) },
+            badge: { [badges] in badges.labels[$0.path] })
         panels[display.id] = panel
 
         // A surface created mid-session has missed the last render.
@@ -77,6 +104,9 @@ final class PanelPresenter: DockPresenting {
 
     func render(_ elements: [DockElement]) {
         lastElements = elements
+        badges.setActive(!panels.isEmpty)
+        // Pointless with nowhere to draw them.
+        previews.update(for: panels.isEmpty ? [] : elements)
         for panel in panels.values {
             panel.update(elements: elements)
             // Panels are created transparent so they never flash at the wrong

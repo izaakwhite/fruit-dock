@@ -292,6 +292,34 @@ struct DockCoordinatorTests {
         #expect(subject.apps.quit == [Fixture.safari])
     }
 
+    @Test("Previews are off until asked for, and the presenter is told either way")
+    func previewsAreOptIn() {
+        let subject = makeSubject()
+        subject.coordinator.start()
+        #expect(subject.presenter.showsWindowPreviews == false)
+
+        subject.coordinator.setShowsWindowPreviews(true)
+        #expect(subject.presenter.showsWindowPreviews == true)
+        #expect(subject.store.stored?.showsWindowPreviews == true)
+    }
+
+    @Test("A saved choice to show previews applies at launch")
+    func previewsAreRestored() {
+        let subject = makeSubject(configuration: DockConfiguration(showsWindowPreviews: true))
+        subject.coordinator.start()
+        #expect(subject.presenter.showsWindowPreviews == true)
+    }
+
+    @Test("Choosing a window from the menu raises it")
+    func raiseForwards() {
+        let subject = makeSubject()
+        let window = OpenWindow(title: "Report", index: 0)
+        subject.apps.windows = [window]
+        #expect(subject.coordinator.openWindows(of: Fixture.safari) == [window])
+        subject.coordinator.raise(window, of: Fixture.safari)
+        #expect(subject.apps.raised == [window])
+    }
+
     @Test("Hiding and revealing reach the application provider")
     func hideAndRevealForward() {
         let subject = makeSubject()

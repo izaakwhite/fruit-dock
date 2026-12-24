@@ -58,6 +58,13 @@ public protocol ApplicationProviding: AnyObject {
 
     /// Brings a minimised window back out of the dock.
     func restore(_ window: WindowTile)
+
+    /// The app's titled windows, for its menu. Empty without Accessibility
+    /// permission, or when the app does not answer.
+    func openWindows(of application: ApplicationInfo) -> [OpenWindow]
+
+    /// Brings one of those windows to the front.
+    func raise(_ window: OpenWindow, of application: ApplicationInfo)
 }
 
 /// Reads Apple's Dock's own preferences.
@@ -150,6 +157,9 @@ public protocol DockPresenting: AnyObject {
     /// Renders `elements` on every presented surface.
     func render(_ elements: [DockElement])
 
+    /// Whether minimised windows are drawn as pictures rather than as icons.
+    func setShowsWindowPreviews(_ shows: Bool)
+
     /// Rebuilds surface chrome after a system appearance change.
     func refreshAppearance()
 }
@@ -173,4 +183,7 @@ public protocol DockActionHandling: AnyObject {
 
     /// Brings a minimised window back.
     func restore(_ window: WindowTile)
+
+    func openWindows(of application: ApplicationInfo) -> [OpenWindow]
+    func raise(_ window: OpenWindow, of application: ApplicationInfo)
 }
